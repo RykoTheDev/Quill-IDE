@@ -595,7 +595,7 @@ func find_and_goto_line(name: String, type: StringName, modifier: StringName, sc
 	var lines: PackedStringArray = script.get_source_code().split("\n")
 	var index: int = 0
 	for line in lines:
-		if line.begins_with(with_text):
+		if line.begins_with(with_text) or (type == &"func" and line.begins_with("static " + with_text)):
 			goto_line(index)
 			return
 		if modifier != &"" and line.begins_with(modifier):
