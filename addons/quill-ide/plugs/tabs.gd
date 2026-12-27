@@ -199,6 +199,10 @@ func _customize_tabbar(tab_bar: TabBar) -> void:
 	var editor_settings: EditorSettings = EditorInterface.get_editor_settings()
 	var bg_color: Color = editor_settings.get_setting(Constants.GODOT_CODE_BG_COLOR)
 	tab_bar.theme = TAB_THEME
+	# Our own handler closes on middle click (it knows about pins). With Godot's on too, one click
+	# closed two tabs. Set here because Godot can put it back.
+	if &"close_with_middle_mouse" in tab_bar:
+		tab_bar.set(&"close_with_middle_mouse", false)
 	var sb_normal = TAB_THEME.get_stylebox("tab_unselected", "TabBar").duplicate()
 	sb_normal.bg_color = base_color
 	
@@ -233,9 +237,8 @@ func handle_settings_change(changed_settings: PackedStringArray, settings_mgr: Q
 	for setting: String in changed_settings:
 		if setting == Constants.SCRIPT_LIST_VISIBLE:
 			update_script_list_visibility()
-		elif setting == Constants.SCRIPT_TABS_VISIBLE:
-			scripts_tab_container.tabs_visible = settings_manager.is_script_tabs_visible
-		elif setting == Constants.MINIMALISM:
+		# Minimalism hides the tabs whatever "script tabs visible" says.
+		elif setting == Constants.SCRIPT_TABS_VISIBLE or setting == Constants.MINIMALISM:
 			_update_minimalism()
 
 func _update_minimalism():
@@ -683,6 +686,7 @@ class TabStateCache:
 	var tab_bar_drag_to_rearrange_enabled: bool
 	var tab_close_display_policy: TabBar.CloseButtonDisplayPolicy
 	var select_with_rmb: bool
+	var close_with_middle_mouse: bool = true
 	var tab_bar_theme: Theme
 
 	func save(tab_container: TabContainer, tab_bar: TabBar):
@@ -693,6 +697,8 @@ class TabStateCache:
 			tab_bar_drag_to_rearrange_enabled = tab_bar.drag_to_rearrange_enabled
 			tab_close_display_policy = tab_bar.tab_close_display_policy
 			select_with_rmb = tab_bar.select_with_rmb
+			if &"close_with_middle_mouse" in tab_bar:
+				close_with_middle_mouse = tab_bar.get(&"close_with_middle_mouse")
 			auto_translate_mode_state = tab_bar.auto_translate_mode
 			tab_bar_theme = tab_bar.theme
 
@@ -704,5 +710,7 @@ class TabStateCache:
 			tab_bar.drag_to_rearrange_enabled = tab_bar_drag_to_rearrange_enabled
 			tab_bar.tab_close_display_policy = tab_close_display_policy
 			tab_bar.select_with_rmb = select_with_rmb
+			if &"close_with_middle_mouse" in tab_bar:
+				tab_bar.set(&"close_with_middle_mouse", close_with_middle_mouse)
 			tab_bar.auto_translate_mode = auto_translate_mode_state
 			tab_bar.theme = tab_bar_theme

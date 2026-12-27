@@ -96,6 +96,7 @@ static func sort(lines: PackedStringArray, category_order: PackedStringArray, en
 					&"declaration": stripped,
 					&"index": units.size(),
 					&"start": i - lead.size(),
+					&"lead": lead.size(),
 				}
 				units.append(current)
 
@@ -107,6 +108,7 @@ static func sort(lines: PackedStringArray, category_order: PackedStringArray, en
 		return _error("No members found to sort.")
 	var footer: PackedStringArray = _strip_leading_blanks(_strip_trailing_blanks(pending))
 
+	_keep_groups_with_exports(units)
 	var sorted: Array[Dictionary] = units.duplicate()
 	sorted.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
 		var rank_a: int = _category_rank(a[&"category"], category_order)
@@ -162,18 +164,57 @@ static func sort(lines: PackedStringArray, category_order: PackedStringArray, en
 	var new_caret: int = mini(caret_line, out.size() - 1)
 	for unit: Dictionary in units:
 		var start: int = unit[&"start"]
-		if caret_line >= start and caret_line < start + unit[&"lines"].size():
-			new_caret = new_starts[unit[&"index"]] + caret_line - start
+		if caret_line >= start and caret_line < start + unit[&"lines"].size() - unit.get(&"added", 0):
+			new_caret = new_starts[unit[&"index"]] + caret_line - start + unit.get(&"added", 0)
 			break
 
 	return { &"ok": true, &"text": "\n".join(out), &"caret_line": new_caret, &"error": "" }
+
+# "@export_group" and friends label the exports that follow, so when one sits above a plain var
+# (which sorts elsewhere) it moves to the next export. With no export after it, the var stays
+# among the exports, under its group.
+static func _keep_groups_with_exports(units: Array[Dictionary]) -> void:
+	# Export index -> the group lines it receives, kept in the order they appear in the script.
+	var moved: Dictionary = {}
+	for i: int in units.size():
+		if units[i][&"category"] != String(Constants.CATEGORY_PROPERTIES):
+			continue
+		var groups: PackedStringArray = []
+		var rest: PackedStringArray = []
+		# Only the lines above the declaration: its value may be a string holding the same text.
+		var lines: PackedStringArray = units[i][&"lines"]
+		for n: int in lines.size():
+			var line: String = lines[n]
+			if n < units[i][&"lead"] and (line.begins_with("@export_group") or line.begins_with("@export_subgroup") or line.begins_with("@export_category")):
+				groups.append(line)
+			else:
+				rest.append(line)
+		if groups.is_empty():
+			continue
+		var target: int = -1
+		for j: int in range(i + 1, units.size()):
+			if units[j][&"category"] == String(Constants.CATEGORY_EXPORTED):
+				target = j
+				break
+		if target == -1:
+			units[i][&"category"] = String(Constants.CATEGORY_EXPORTED)
+			continue
+		units[i][&"lines"] = rest
+		# For keeping the caret in place: where this member's text now begins.
+		units[i][&"start"] += groups.size()
+		var waiting: PackedStringArray = moved.get(target, PackedStringArray())
+		waiting.append_array(groups)
+		moved[target] = waiting
+	for target: int in moved:
+		units[target][&"lines"] = moved[target] + units[target][&"lines"]
+		units[target][&"added"] = moved[target].size()
 
 static func _categorize(keyword: String, name: String, annotations: String, engine_callbacks: Dictionary) -> String:
 	match keyword:
 		"signal": return Constants.CATEGORY_SIGNALS
 		"const", "enum": return Constants.CATEGORY_CONSTANTS
 		"class": return Constants.CATEGORY_CLASSES
-		"var": return Constants.CATEGORY_EXPORTED if annotations.contains("@export") else Constants.CATEGORY_PROPERTIES
+		"var": return Constants.CATEGORY_EXPORTED if SymbolParser.is_exported(annotations) else Constants.CATEGORY_PROPERTIES
 		"func": return Constants.CATEGORY_ENGINE_FUNCS if engine_callbacks.has(name) else Constants.CATEGORY_FUNCS
 	return Constants.CATEGORY_FUNCS
 

@@ -272,6 +272,8 @@ func fill_files_list_with(files: Array[FileData], comparator: Callable):
 	var filter_text: String = filter_txt.text
 
 	if (!filter_text.is_empty()):
+		# A copy: the cached lists must keep their own order for the empty search.
+		files = files.duplicate()
 		files.sort_custom(comparator)
 
 	# Empty search: recent files go on top.

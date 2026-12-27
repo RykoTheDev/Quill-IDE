@@ -131,6 +131,12 @@ func _enter_tree() -> void:
 	if not file_system.filesystem_changed.is_connected(schedule_update):
 		file_system.filesystem_changed.connect(schedule_update)
 
+	var dock: FileSystemDock = EditorInterface.get_file_system_dock()
+	if not dock.files_moved.is_connected(_on_files_moved):
+		dock.files_moved.connect(_on_files_moved)
+	if not dock.folder_moved.is_connected(_on_folder_moved):
+		dock.folder_moved.connect(_on_folder_moved)
+
 	var editor_settings: EditorSettings = EditorInterface.get_editor_settings()
 	if not editor_settings.settings_changed.is_connected(_on_settings_changed):
 		editor_settings.settings_changed.connect(_on_settings_changed)
@@ -146,6 +152,12 @@ func _exit_tree() -> void:
 	var file_system: EditorFileSystem = EditorInterface.get_resource_filesystem()
 	if file_system and file_system.filesystem_changed.is_connected(schedule_update):
 		file_system.filesystem_changed.disconnect(schedule_update)
+
+	var dock: FileSystemDock = EditorInterface.get_file_system_dock()
+	if dock and dock.files_moved.is_connected(_on_files_moved):
+		dock.files_moved.disconnect(_on_files_moved)
+	if dock and dock.folder_moved.is_connected(_on_folder_moved):
+		dock.folder_moved.disconnect(_on_folder_moved)
 
 	var editor_settings: EditorSettings = EditorInterface.get_editor_settings()
 	if editor_settings and editor_settings.settings_changed.is_connected(_on_settings_changed):
@@ -190,6 +202,31 @@ func _exit_tree() -> void:
 	if is_instance_valid(usages_popup):
 		usages_popup.queue_free()
 	usages_popup = null
+
+# Godot calls these for Save All, Run and quitting, so the split pane is saved with everything else.
+func _save_external_data() -> void:
+	if split_view:
+		split_view.save()
+
+func _get_unsaved_status(for_scene: String) -> String:
+	if for_scene.is_empty() and split_view:
+		return split_view.unsaved_status()
+	return ""
+
+func _disable_plugin() -> void:
+	if split_view:
+		split_view.save()
+
+# Pins, groups, sessions and bookmarks are kept by path, so they follow renames and moves.
+func _on_files_moved(old_path: String, new_path: String) -> void:
+	if settings_manager:
+		settings_manager.rename_path(old_path, new_path)
+	if tab_extras:
+		tab_extras.rename_path(old_path, new_path)
+	schedule_update()
+
+func _on_folder_moved(old_folder: String, new_folder: String) -> void:
+	_on_files_moved(old_folder.trim_suffix("/") + "/", new_folder.trim_suffix("/") + "/")
 
 func _process(delta: float) -> void:
 	update_editor()
@@ -401,18 +438,32 @@ func _on_settings_changed() -> void:
 	_sync_shortcuts(changed_settings)
 
 func _init_shortcuts() -> void:
-	_replace_old_default(Constants.TOGGLE_SPLIT, Constants.OLD_SPLIT_KEY)
+	_replace_old_defaults()
 	for setting: StringName in Constants.SHORTCUT_DEFAULTS:
 		shortcuts[setting] = _ensure_shortcut(setting, Constants.SHORTCUT_DEFAULTS[setting])
 
-# Drops a stored shortcut that still has an old default key, so _ensure_shortcut writes the new one.
-func _replace_old_default(setting: StringName, old_keycode: Key) -> void:
+# Drops stored shortcuts that are still an old default, so _ensure_shortcut writes the new one.
+# Once only: after this, someone may choose an old key on purpose.
+func _replace_old_defaults() -> void:
 	var editor_settings: EditorSettings = EditorInterface.get_editor_settings()
-	if not editor_settings.has_setting(setting):
+	if editor_settings.has_setting(Constants.SHORTCUT_VERSION) and editor_settings.get_setting(Constants.SHORTCUT_VERSION) >= Constants.SHORTCUT_CURRENT_VERSION:
 		return
-	var shortcut: Shortcut = editor_settings.get_setting(setting)
-	if shortcut and shortcut.events.size() == 1 and shortcut.events[0] is InputEventKey and shortcut.events[0].keycode == old_keycode:
-		editor_settings.erase(setting)
+	for setting: StringName in Constants.OLD_SHORTCUT_DEFAULTS:
+		if not editor_settings.has_setting(setting):
+			continue
+		var shortcut: Shortcut = editor_settings.get_setting(setting)
+		if not shortcut or shortcut.events.size() != 1 or not shortcut.events[0] is InputEventKey:
+			continue
+		for keys: Dictionary in Constants.OLD_SHORTCUT_DEFAULTS[setting]:
+			if _is_keys(shortcut.events[0], keys):
+				editor_settings.erase(setting)
+				break
+	editor_settings.set_setting(Constants.SHORTCUT_VERSION, Constants.SHORTCUT_CURRENT_VERSION)
+
+func _is_keys(event: InputEventKey, keys: Dictionary) -> bool:
+	var command: bool = event.command_or_control_autoremap or event.ctrl_pressed or event.meta_pressed
+	return event.keycode == keys[&"key"] and event.alt_pressed == keys.get(&"alt", false) \
+		and event.shift_pressed == keys.get(&"shift", false) and command == keys.get(&"cmd", false)
 
 # Gets the shortcut from editor settings, adding it with its default if it's not there yet.
 func _ensure_shortcut(setting: StringName, keys: Dictionary) -> Shortcut:

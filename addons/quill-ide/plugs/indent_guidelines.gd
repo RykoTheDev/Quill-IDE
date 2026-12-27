@@ -97,6 +97,8 @@ func cleanup() -> void:
 				if code_edit.draw.is_connected(bound_fn):
 					code_edit.draw.disconnect(bound_fn)
 				bound_draw_callables.erase(id)
+			code_edit.remove_theme_constant_override(&"completion_lines")
+			code_edit.remove_theme_constant_override(&"completion_max_width")
 		if rids_code_edits[i].is_valid():
 			RenderingServer.free_rid(rids_code_edits[i])
 	ids_code_edits.clear()
@@ -209,10 +211,14 @@ func get_next_unfolded_line(code_edit: CodeEdit, line: int) -> int:
 				region_level -= 1
 	else:
 		var start_in_comment: int = code_edit.is_in_comment(line)
-		var start_in_string: int = code_edit.is_in_string(line) if start_in_comment == 1 else -1
+		var start_in_string: int = code_edit.is_in_string(line) if start_in_comment == -1 else -1
 		if start_in_string != -1 or start_in_comment != -1:
 			var end_line: int = code_edit.get_delimiter_end_position(line, code_edit.get_line(line).length() - 1).y
-			if end_line == line:
+			# The end can be this line, or -1 (a bare "#", or a quote not closed yet). Returning
+			# anything not past this line would make build_lines() loop for ever.
+			if end_line > line:
+				line = end_line
+			else:
 				for i: int in range(line + 1, p_lines_to):
 					if start_in_string != -1 and code_edit.is_in_string(i) == -1: break
 					if start_in_comment != -1 and code_edit.is_in_comment(i) == -1: break
@@ -234,13 +240,17 @@ func get_next_unfolded_line(code_edit: CodeEdit, line: int) -> int:
 func build_lines(code_edit: CodeEdit, p_lines_from: int, p_lines_to: int, output: Array[LineInCodeEditor], foldedlines: PackedInt32Array) -> void:
 	var indent_size: int = code_edit.indent_size
 	var skiped_lines: int = 0
-	var internal_line: int = -1
+	# Screen positions count rows, not lines: a wrapped line takes several.
+	var next_row: int = 0
+	var skiped_rows: int = 0
 	var tmp_lines: Array[LineInCodeEditor]
 	var skip_was_folded: bool = false
 	var line: int = p_lines_from
 
 	while line < p_lines_to:
-		internal_line += 1
+		var row: int = next_row
+		var rows: int = 1 + code_edit.get_line_wrap_count(line)
+		next_row += rows
 		var current_line_indent: int = code_edit.get_indent_level(line)
 		var current_indent_level: int = current_line_indent / indent_size
 
@@ -248,7 +258,9 @@ func build_lines(code_edit: CodeEdit, p_lines_from: int, p_lines_to: int, output
 		# Blank lines, and comments at or left of the open block, shouldn't cut a guide short.
 		if not current_line_folded:
 			if code_edit.get_line(line).strip_edges().length() == 0 \
-				or (current_indent_level <= len(tmp_lines) and code_edit.is_in_comment(line) != -1 and code_edit.is_in_comment(line) == code_edit.get_first_non_whitespace_column(line)):
+				or (current_indent_level <= len(tmp_lines) and code_edit.is_in_comment(line) != -1):
+					# is_in_comment() with no column is only true when the whole line is a comment.
+					skiped_rows += rows
 					skiped_lines += 1
 					line += 1
 					continue
@@ -265,20 +277,21 @@ func build_lines(code_edit: CodeEdit, p_lines_from: int, p_lines_to: int, output
 		for i: int in current_indent_level:
 			if len(tmp_lines) <= i:
 				var l: LineInCodeEditor = LineInCodeEditor.new()
-				l.start_x = internal_line - skiped_lines
-				l.height = 1 + skiped_lines
+				l.start_x = row - skiped_rows
+				l.height = rows + skiped_rows
 				l.indent = i * indent_size
 				l.lineno_from = line - skiped_lines
 				l.lineno_to = p_lines_to - 1
 				l.source_lineno = line
 				tmp_lines.append(l)
 			else:
-				tmp_lines[i].height += 1 + skiped_lines
+				tmp_lines[i].height += rows + skiped_rows
 
 		skiped_lines = 0
+		skiped_rows = 0
 		skip_was_folded = current_line_folded
 		if skip_was_folded:
-			foldedlines.append(internal_line)
+			foldedlines.append(row)
 			line = get_next_unfolded_line(code_edit, line) - 1
 		line += 1
 
@@ -373,7 +386,9 @@ func _draw_appendix(code_edit: CodeEdit, draw_rid: RID) -> void:
 	var visible_lines_from: int = maxi(code_edit.get_first_visible_line(), 0)
 	var visible_lines_to: int = mini(code_edit.get_last_full_visible_line() + int(code_edit.scroll_smooth) + Constants.GUIDE_LOOKAHEAD_LINES, lines_count)
 
-	var vscroll_delta: float = v_scroll - floorf(v_scroll)
+	# How far the first built line's first row is above the top of the view, in rows. Asked of
+	# the editor, because with word wrap the view can start part-way through a line.
+	var vscroll_delta: float = v_scroll - code_edit.get_scroll_pos_for_line(visible_lines_from)
 
 	if lines_count - visible_lines_to <= Constants.GUIDE_LOOKAHEAD_LINES:
 		visible_lines_to = lines_count

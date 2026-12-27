@@ -116,6 +116,30 @@ func cleanup():
 	# The pending dialog action is a lambda holding on to us; drop it so we can be freed.
 	name_dialog_action = Callable()
 
+## A file or folder (ending in "/") was renamed or moved.
+func rename_path(old_path: String, new_path: String):
+	if old_path.ends_with("/") and filter.begins_with(Constants.FOLDER_FILTER_PREFIX):
+		var folder: String = filter.trim_prefix(Constants.FOLDER_FILTER_PREFIX) + "/"
+		filter = Constants.FOLDER_FILTER_PREFIX + UiUtils.moved_path(folder, old_path, new_path).trim_suffix("/")
+	for i: int in pinned.size():
+		pinned[i] = UiUtils.moved_path(pinned[i], old_path, new_path)
+	for group_name: String in groups:
+		var members: PackedStringArray = groups[group_name]
+		for i: int in members.size():
+			members[i] = UiUtils.moved_path(members[i], old_path, new_path)
+		groups[group_name] = members
+	for session_name: String in sessions:
+		var data: Dictionary = sessions[session_name]
+		var scripts: PackedStringArray = data.get("scripts", PackedStringArray())
+		for i: int in scripts.size():
+			scripts[i] = UiUtils.moved_path(scripts[i], old_path, new_path)
+		data["scripts"] = scripts
+		data["current"] = UiUtils.moved_path(data.get("current", ""), old_path, new_path)
+	_save_meta(Constants.PINNED_KEY, pinned)
+	_save_meta(Constants.GROUPS_KEY, groups)
+	_save_meta(Constants.SESSIONS_KEY, sessions)
+	tab_manager.update_tabs.call_deferred()
+
 #region Pins
 ## Pins the current tab, or unpins it if it's pinned. (Shortcut and menu.)
 func toggle_pin_current():
@@ -343,12 +367,17 @@ func check_branch():
 		load_session(Constants.BRANCH_SESSION_PREFIX + branch)
 		ProjectFiles.toast("Switched to branch '%s': reopened the scripts you had open there." % branch)
 
-# The branch name from .git/HEAD in the project folder or up to three folders above it.
-# Empty when there's no repository or HEAD is detached.
+# The branch name from the HEAD of the repository holding the project, looking in the project
+# folder and up to three folders above it. Empty when there's no repository or HEAD is detached.
 func _read_branch() -> String:
 	var dir: String = ProjectSettings.globalize_path("res://").trim_suffix("/")
 	for i: int in Constants.GIT_SEARCH_DEPTH:
-		var head: String = dir.path_join(".git/HEAD")
+		var git: String = dir.path_join(".git")
+		# In a worktree or submodule, .git is a file pointing at the real folder.
+		if FileAccess.file_exists(git):
+			var pointer: String = FileAccess.get_file_as_string(git).strip_edges().trim_prefix("gitdir:").strip_edges()
+			git = pointer if pointer.is_absolute_path() else dir.path_join(pointer).simplify_path()
+		var head: String = git.path_join("HEAD")
 		if FileAccess.file_exists(head):
 			var text: String = FileAccess.get_file_as_string(head).strip_edges()
 			return text.trim_prefix("ref: refs/heads/") if text.begins_with("ref: refs/heads/") else ""

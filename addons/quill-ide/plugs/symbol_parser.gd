@@ -57,7 +57,7 @@ static func parse(lines: PackedStringArray, indent_size: int = 4) -> Array[Dicti
 				&"line": i,
 				&"end_line": i,
 				&"indent": indent,
-				&"exported": annotations.contains("@export"),
+				&"exported": is_exported(annotations),
 				&"parent": stack.back() if not stack.is_empty() else -1,
 			})
 			stack.push_back(symbols.size() - 1)
@@ -74,6 +74,11 @@ static func parse(lines: PackedStringArray, indent_size: int = 4) -> Array[Dicti
 	for index: int in stack:
 		symbols[index][&"end_line"] = last_code_line
 	return symbols
+
+## Whether these annotations export the member. @export_group and friends only label the
+## inspector; @export_range and the like do export.
+static func is_exported(annotations: String) -> bool:
+	return RegEx.create_from_string("@export(?!_(group|subgroup|category)\\b)").search(annotations) != null
 
 ## Matches a declaration on an already-stripped line. Groups: 1 = inline annotations,
 ## 2 = keyword (func, var, ...), 3 = name, which is empty for e.g. an unnamed enum {...}.

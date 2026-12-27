@@ -77,7 +77,7 @@ func enter():
 			changed_window_mode = true
 
 	_focus_code()
-	ProjectFiles.toast("Zen mode on. Press the Zen shortcut again (Alt+Z by default) to bring everything back.")
+	ProjectFiles.toast("Zen mode on. Press the Zen shortcut again (Alt+Shift+Z by default) to bring everything back.")
 
 func leave():
 	if not active:

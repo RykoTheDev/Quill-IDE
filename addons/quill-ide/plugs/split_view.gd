@@ -34,8 +34,8 @@ var mode: PaneMode = PaneMode.NONE
 var mirror_source: CodeEdit
 var modified: bool = false
 var setting_text: bool = false
-# File's modification time when the pane last loaded or saved it, to notice outside changes.
-var disk_modified_time: int = 0
+# Hash of the file as the pane last loaded or saved it, to notice outside changes.
+var disk_hash: String = ""
 # What the tab container had before we wrapped it, so closing restores it exactly.
 var original_size_flags_horizontal: int = Control.SIZE_EXPAND_FILL
 # Kept between opens in this editor session, so the split comes back at the same ratio.
@@ -57,6 +57,10 @@ func init(main_tab_container: TabContainer):
 		dock.files_moved.connect(_on_file_moved)
 	if not dock.file_removed.is_connected(_on_file_removed):
 		dock.file_removed.connect(_on_file_removed)
+	for menu: PopupMenu in _script_menus():
+		var handler: Callable = _on_script_menu_id_pressed.bind(menu)
+		if not menu.id_pressed.is_connected(handler):
+			menu.id_pressed.connect(handler)
 
 # Safe to call more than once.
 func cleanup():
@@ -68,11 +72,33 @@ func cleanup():
 		dock.files_moved.disconnect(_on_file_moved)
 	if dock.file_removed.is_connected(_on_file_removed):
 		dock.file_removed.disconnect(_on_file_removed)
-	# No one to ask at shutdown: keep the edits by saving them.
-	close(true)
+	for menu: PopupMenu in _script_menus():
+		var handler: Callable = _on_script_menu_id_pressed.bind(menu)
+		if menu.id_pressed.is_connected(handler):
+			menu.id_pressed.disconnect(handler)
+	# Don't save here: on quit Godot has already asked (and "Don't Save" must mean that).
+	# Disabling the plugin saves first, from EditorPlugin._disable_plugin().
+	if is_open():
+		_close_now()
 	if is_instance_valid(confirm_dialog):
 		UiUtils.free_node(confirm_dialog)
 	confirm_dialog = null
+
+# The script editor's own File > Save All doesn't call _save_external_data(), so watch its menu
+# (its keyboard shortcut goes through the menu too).
+func _script_menus() -> Array[PopupMenu]:
+	var menus: Array[PopupMenu] = []
+	for button: Node in EditorInterface.get_script_editor().find_children("*", "MenuButton", true, false):
+		menus.append((button as MenuButton).get_popup())
+	return menus
+
+func _on_script_menu_id_pressed(id: int, menu: PopupMenu):
+	var settings: EditorSettings = EditorInterface.get_editor_settings()
+	if not settings.has_method(&"get_shortcut"):
+		return
+	var save_all: Variant = settings.call(&"get_shortcut", "script_editor/save_all")
+	if save_all and menu.get_item_shortcut(menu.get_item_index(id)) == save_all:
+		save()
 
 func is_open() -> bool:
 	return is_instance_valid(split)
@@ -108,17 +134,20 @@ func open(script_path: String):
 	code_edit.grab_focus()
 
 ## Takes the pane away and puts the tabs back. With unsaved edits it asks first (Save / Don't Save
-## / Cancel); force saves them without asking, for when the plugin is shutting down.
-func close(force: bool = false):
+## / Cancel).
+func close():
 	if not is_open():
 		return
 	if modified:
-		if force:
-			save()
-		else:
-			_ask_before_closing()
-			return
+		_ask_before_closing()
+		return
 	_close_now()
+
+## What to ask about before quitting, or "" if the pane has nothing unsaved.
+func unsaved_status() -> String:
+	if not is_open() or not modified or mode != PaneMode.EDIT:
+		return ""
+	return "Save changes to %s in the split view?" % path.get_file()
 
 ## Writes the pane's text to disk (edit mode only). Returns false if there was something to save
 ## and it couldn't be.
@@ -151,10 +180,10 @@ func handle_settings_change():
 func on_filesystem_changed():
 	if not is_open() or mode != PaneMode.EDIT or path.is_empty() or not FileAccess.file_exists(path):
 		return
-	var modified_time: int = FileAccess.get_modified_time(path)
-	if modified_time == disk_modified_time:
+	var hash_now: String = FileAccess.get_md5(path)
+	if hash_now == disk_hash:
 		return
-	disk_modified_time = modified_time
+	disk_hash = hash_now
 	if modified:
 		ProjectFiles.toast("%s changed on disk, but the split pane has unsaved edits. Saving the pane will overwrite the other changes." % path.get_file())
 		return
@@ -295,7 +324,7 @@ func _match_main_editor():
 func _refresh_mode():
 	if not is_instance_valid(code_edit) or path.is_empty():
 		return
-	var main_edit: CodeEdit = _find_main_code_edit(path)
+	var main_edit: CodeEdit = UiUtils.code_edit_for(path)
 
 	if main_edit:
 		# Already mirroring this exact editor: nothing to do (and nothing to reset).
@@ -328,13 +357,27 @@ func _refresh_mode():
 	_update_header()
 
 func _load_from_disk():
-	_set_text_keep_view("\n".join(ProjectFiles.read_lines(path)))
+	# Straight from disk: a cached script still holds the old text after an outside change.
+	var text: String = FileAccess.get_file_as_string(path)
+	if FileAccess.get_open_error() != OK:
+		# Locked by another program, say. Show nothing rather than the last script's text, which
+		# could then be saved over this one. The next filesystem change tries again.
+		_set_text_keep_view("")
+		code_edit.editable = false
+		disk_hash = ""
+		return
+	code_edit.editable = true
+	var script: Script = load(path) as Script
+	if script and script.source_code != text:
+		script.source_code = text
+		script.reload(true)
+	_set_text_keep_view(text)
 	# Loaded text isn't the user's editing; don't let Ctrl+Z walk back through it.
 	code_edit.clear_undo_history()
 	_remember_disk_state()
 
 func _remember_disk_state():
-	disk_modified_time = FileAccess.get_modified_time(path) if FileAccess.file_exists(path) else 0
+	disk_hash = FileAccess.get_md5(path) if FileAccess.file_exists(path) else ""
 
 func _disconnect_mirror():
 	if is_instance_valid(mirror_source):
@@ -459,15 +502,3 @@ func _on_close_custom_action(action: StringName):
 		modified = false
 		_close_now()
 #endregion
-
-# The main editor's CodeEdit for this script, if it's open in a tab. Pairs the open scripts with
-# the open editors the same way the tabs do (text files have editors but aren't scripts).
-func _find_main_code_edit(script_path: String) -> CodeEdit:
-	var scripts: Array[Script] = EditorInterface.get_script_editor().get_open_scripts()
-	var editors: Array[ScriptEditorBase] = UiUtils.open_script_editors()
-	if editors.size() != scripts.size():
-		return null
-	for i: int in scripts.size():
-		if scripts[i].resource_path == script_path and editors[i].get_base_editor() is CodeEdit:
-			return editors[i].get_base_editor()
-	return null
