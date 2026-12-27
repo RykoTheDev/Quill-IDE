@@ -474,10 +474,12 @@ func _update_header():
 func restore(reopen: bool = true):
 	var draft: Dictionary = _load(Constants.SPLIT_DRAFT_KEY)
 	var layout: Dictionary = _load(Constants.SPLIT_LAYOUT_KEY)
+	# Kept for opening it by hand, even when it isn't reopened.
+	if not is_open():
+		vertical = layout.get("vertical", false)
 	var script_path: String = draft.get("path", layout.get("path", "") if reopen else "")
 	if is_open() or script_path.is_empty() or not ResourceLoader.exists(script_path):
 		return
-	vertical = layout.get("vertical", false)
 	open(script_path)
 	if draft.is_empty() or not is_open() or path != draft.get("path", ""):
 		return

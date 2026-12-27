@@ -37,7 +37,8 @@ func _notification(what: int):
 		else:
 			position = Vector2(rect.end.x - rect.size.x * share, rect.position.y)
 			size = Vector2(rect.size.x * share, rect.size.y)
-		move_to_front()
+		# Deferred: reordering now makes Godot skip the other zone's notification.
+		move_to_front.call_deferred()
 		visible = true
 	elif what == NOTIFICATION_DRAG_END:
 		visible = false
