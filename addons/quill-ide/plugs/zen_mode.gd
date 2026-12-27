@@ -10,9 +10,7 @@ extends RefCounted
 
 const ProjectFiles = preload("res://addons/quill-ide/plugs/project_files.gd")
 
-# Editor-wide parts to hide, by class. (Internal classes, but find_children matches them by name.)
-const EDITOR_CLASSES_TO_HIDE: PackedStringArray = ["EditorTitleBar", "EditorSceneTabs", "EditorBottomPanel"]
-const BREADCRUMBS_NAME: StringName = &"QuillBreadcrumbs"
+const Constants = preload("res://addons/quill-ide/plugs/constants.gd")
 
 var active: bool = false
 var settings_manager: QuillSettingsManager
@@ -55,14 +53,15 @@ func enter():
 		hide_bottom_panel.call()
 
 	var base_control: Control = EditorInterface.get_base_control()
-	for class_to_hide: String in EDITOR_CLASSES_TO_HIDE:
+	# Internal classes, but find_children matches them by name.
+	for class_to_hide: String in Constants.ZEN_CLASSES_TO_HIDE:
 		for node: Node in base_control.find_children("*", class_to_hide, true, false):
 			_hide(node)
 
 	var script_editor: ScriptEditor = EditorInterface.get_script_editor()
 	_hide(_find_script_menu_bar(script_editor))
 	_hide(_find_list_column(script_editor))
-	_hide(script_editor.find_child(BREADCRUMBS_NAME, true, false))
+	_hide(script_editor.find_child(Constants.BREADCRUMBS_NAME, true, false))
 
 	var tab_containers: Array[Node] = script_editor.find_children("*", "TabContainer", true, false)
 	tab_container = tab_containers[0] if not tab_containers.is_empty() else null

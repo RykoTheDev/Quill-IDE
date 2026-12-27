@@ -1,83 +1,52 @@
 @tool
 class_name IndentGuidelinesManager
 
+const Constants = preload("res://addons/quill-ide/plugs/constants.gd")
 
-const SETTINGS_ROOT: StringName = &"Quill/IndentGuidelines/"
-const SETTINGS_VERSION: StringName = &"Quill/_indent_version"
+# Setting path -> [property, type, hint, hint string]. The order is the order they're registered in.
+const SETTING_INFO: Dictionary[StringName, Array] = {
+	Constants.GUIDELINES_DRAW: [&"draw_guidelines", TYPE_BOOL],
+	Constants.GUIDELINES_SHOW_TAB_MARKERS: [&"show_tab_markers", TYPE_BOOL],
+	Constants.GUIDELINES_COLOR: [&"guideline_color", TYPE_COLOR],
+	Constants.GUIDELINES_ACTIVE_COLOR: [&"guideline_active_color", TYPE_COLOR],
+	Constants.GUIDELINES_STYLE: [&"guidelines_style", TYPE_INT, PROPERTY_HINT_ENUM, "Line, Closed line"],
+	Constants.GUIDELINES_DRAW_SIDE: [&"guideline_drawside", TYPE_INT, PROPERTY_HINT_ENUM, "Left, Middle, Right"],
+	Constants.GUIDELINES_WIDTH: [&"guideline_width", TYPE_FLOAT, PROPERTY_HINT_RANGE, "0.5,5.0,0.5"],
+	Constants.GUIDELINES_Y_OFFSET: [&"guideline_y_offset", TYPE_FLOAT, PROPERTY_HINT_RANGE, "-10,10,0.5"],
+	Constants.GUIDELINES_DRAW_ROOT_GUIDES: [&"guideline_draw_root_guides", TYPE_BOOL],
+	Constants.GUIDELINES_ACTIVE_WIDTH: [&"guideline_active_width", TYPE_FLOAT, PROPERTY_HINT_RANGE, "0.5,6.0,0.5"],
+	Constants.GUIDELINES_KEEP_CARET: [&"guideline_keep_caret", TYPE_BOOL],
+	Constants.RAINBOW_MODE: [&"rainbow_mode", TYPE_INT, PROPERTY_HINT_ENUM, "Off, By keyword, By depth"],
+	Constants.FOLDMARKS_DRAW: [&"draw_foldmarks", TYPE_BOOL],
+	Constants.FOLDMARKS_COLOR: [&"foldmark_color", TYPE_COLOR],
+	Constants.FOLDMARKS_WIDTH: [&"foldmark_width", TYPE_FLOAT, PROPERTY_HINT_RANGE, "1,10,0.5"],
+	Constants.FOLDMARKS_X_OFFSET: [&"foldmark_x_offset", TYPE_FLOAT, PROPERTY_HINT_RANGE, "-20,20,1"],
+	Constants.FOLDMARKS_Y_OFFSET: [&"foldmark_y_offset", TYPE_FLOAT, PROPERTY_HINT_RANGE, "-10,10,0.5"],
+	Constants.COMPLETION_LINES: [&"tweak_completion_lines", TYPE_INT, PROPERTY_HINT_RANGE, "0,20,1"],
+	Constants.COMPLETION_MAX_WIDTH: [&"tweak_completion_max_width", TYPE_INT, PROPERTY_HINT_RANGE, "10,100,1"],
+}
 
-# General
-const GUIDELINES_DRAW: StringName = SETTINGS_ROOT + &"general/draw"
-# Keep Godot's "Draw Tabs" markers visible alongside the guides (they're hidden otherwise).
-const GUIDELINES_SHOW_TAB_MARKERS: StringName = SETTINGS_ROOT + &"general/show_tab_markers"
-
-# Godot's own setting. We never change it; we only override it per editor while guides are drawn.
-const GODOT_DRAW_TABS: StringName = &"text_editor/appearance/whitespace/draw_tabs"
-
-# Appearance
-const GUIDELINES_COLOR: StringName = SETTINGS_ROOT + &"appearance/color"
-const GUIDELINES_ACTIVE_COLOR: StringName = SETTINGS_ROOT + &"appearance/active_color"
-const GUIDELINES_STYLE: StringName = SETTINGS_ROOT + &"appearance/style"
-const GUIDELINES_DRAW_SIDE: StringName = SETTINGS_ROOT + &"appearance/draw_side"
-const GUIDELINES_WIDTH: StringName = SETTINGS_ROOT + &"appearance/width"
-const GUIDELINES_Y_OFFSET: StringName = SETTINGS_ROOT + &"appearance/y_offset"
-const GUIDELINES_DRAW_ROOT_GUIDES: StringName = SETTINGS_ROOT + &"appearance/draw_root_guides"
-const GUIDELINES_ACTIVE_WIDTH: StringName = SETTINGS_ROOT + &"appearance/active_width"
-
-# Behavior
-const GUIDELINES_KEEP_CARET: StringName = SETTINGS_ROOT + &"behavior/keep_caret"
-
-# Rainbow
-const RAINBOW_MODE: StringName = SETTINGS_ROOT + &"rainbow/mode"
-# Replaced by RAINBOW_MODE in settings version 3; only read when migrating.
-const RAINBOW_ENABLED_OLD: StringName = SETTINGS_ROOT + &"rainbow/enabled"
-
-# Foldmarks
-const FOLDMARKS_DRAW: StringName = SETTINGS_ROOT + &"foldmarks/draw"
-const FOLDMARKS_COLOR: StringName = SETTINGS_ROOT + &"foldmarks/color"
-const FOLDMARKS_WIDTH: StringName = SETTINGS_ROOT + &"foldmarks/width"
-const FOLDMARKS_X_OFFSET: StringName = SETTINGS_ROOT + &"foldmarks/x_offset"
-const FOLDMARKS_Y_OFFSET: StringName = SETTINGS_ROOT + &"foldmarks/y_offset"
-
-# Tweaks
-const TWEAKS_COMPLETION_LINES: StringName = SETTINGS_ROOT + &"tweaks/completion_lines"
-const TWEAKS_COMPLETION_MAX_WIDTH: StringName = SETTINGS_ROOT + &"tweaks/completion_max_width"
-
-enum GuidelinesStyle { LINE, LINE_CLOSE }
-enum GuidelinesOffset { LEFT = 0, MIDDLE, RIGHT }
-enum RainbowMode { OFF, KEYWORD, DEPTH }
-
-# Cycled through by nesting depth in RainbowMode.DEPTH.
-const DEPTH_COLORS: Array[Color] = [
-	Color(0.95, 0.75, 0.3),
-	Color(0.85, 0.45, 0.85),
-	Color(0.35, 0.7, 1.0),
-	Color(0.4, 0.9, 0.55),
-	Color(1.0, 0.5, 0.45),
-	Color(0.4, 0.9, 0.9),
-]
-
-
-var draw_guidelines: bool = true
-var show_tab_markers: bool = false
-var guideline_color: Color = Color(0.8, 0.8, 0.8, 0.3)
-var guideline_active_color: Color = Color(0.8, 0.8, 0.8, 0.55)
-var guidelines_style: GuidelinesStyle = GuidelinesStyle.LINE_CLOSE
-var guideline_drawside: GuidelinesOffset = GuidelinesOffset.MIDDLE
-var guideline_width: float = 1.0
-var guideline_keep_caret: bool = true
+var draw_guidelines: bool = Constants.DEFAULT_DRAW_GUIDELINES
+var show_tab_markers: bool = Constants.DEFAULT_SHOW_TAB_MARKERS
+var guideline_color: Color = Constants.DEFAULT_GUIDELINE_COLOR
+var guideline_active_color: Color = Constants.DEFAULT_GUIDELINE_ACTIVE_COLOR
+var guidelines_style: Constants.GuidelinesStyle = Constants.DEFAULT_GUIDELINE_STYLE
+var guideline_drawside: Constants.GuidelinesOffset = Constants.DEFAULT_GUIDELINE_SIDE
+var guideline_width: float = Constants.DEFAULT_GUIDELINE_WIDTH
+var guideline_keep_caret: bool = Constants.DEFAULT_KEEP_CARET
 var guideline_y_offset: float
-var guideline_draw_root_guides: bool = false
-var guideline_active_width: float = 2.0
+var guideline_draw_root_guides: bool = Constants.DEFAULT_DRAW_ROOT_GUIDES
+var guideline_active_width: float = Constants.DEFAULT_GUIDELINE_ACTIVE_WIDTH
 
-var draw_foldmarks: bool = false
-var foldmark_color: Color = Color(0.9, 0.9, 0.9, 0.9)
-var foldmark_width: float = 3.0
-var foldmark_x_offset: float = -3.0
+var draw_foldmarks: bool = Constants.DEFAULT_DRAW_FOLDMARKS
+var foldmark_color: Color = Constants.DEFAULT_FOLDMARK_COLOR
+var foldmark_width: float = Constants.DEFAULT_FOLDMARK_WIDTH
+var foldmark_x_offset: float = Constants.DEFAULT_FOLDMARK_X_OFFSET
 var foldmark_y_offset: float
 
-var tweak_completion_lines: int = 7
-var tweak_completion_max_width: int = 50
-var rainbow_mode: RainbowMode = RainbowMode.OFF
+var tweak_completion_lines: int = Constants.DEFAULT_COMPLETION_LINES
+var tweak_completion_max_width: int = Constants.DEFAULT_COMPLETION_MAX_WIDTH
+var rainbow_mode: Constants.RainbowMode = Constants.DEFAULT_RAINBOW_MODE
 
 
 var ids_code_edits: Array[int]
@@ -85,9 +54,9 @@ var rids_code_edits: Array[RID]
 var bound_draw_callables: Dictionary = {}
 
 func _init() -> void:
-	# Line positions shifted a bit in 4.4, so the defaults depend on the version.
-	guideline_y_offset = -2.0 if Engine.get_version_info().hex >= 0x040400 else -1.0
-	foldmark_y_offset = 0.0 if Engine.get_version_info().hex >= 0x040400 else 2.0
+	var new_layout: bool = Engine.get_version_info().hex >= Constants.VERSION_4_4
+	guideline_y_offset = Constants.GUIDELINE_Y_OFFSET_4_4 if new_layout else Constants.GUIDELINE_Y_OFFSET_OLD
+	foldmark_y_offset = Constants.FOLDMARK_Y_OFFSET_4_4 if new_layout else Constants.FOLDMARK_Y_OFFSET_OLD
 
 func init() -> void:
 	if not Engine.is_editor_hint():
@@ -95,20 +64,28 @@ func init() -> void:
 
 	_register_settings()
 
+	# Watch for the editors themselves: editor_script_changed arrives before the new editor is
+	# current (so restored tabs were skipped), and not at all for text files.
 	var script_editor: ScriptEditor = EditorInterface.get_script_editor()
-	var on_script_changed: Signal = script_editor.editor_script_changed
-	if not on_script_changed.is_connected(_editor_script_changed):
-		on_script_changed.connect(_editor_script_changed)
-	# Call it directly; emitting the editor's signal would also poke every other listener.
-	_editor_script_changed(script_editor.get_current_script())
+	var tree: SceneTree = EditorInterface.get_base_control().get_tree()
+	if not tree.node_added.is_connected(_on_node_added):
+		tree.node_added.connect(_on_node_added)
+	# Godot can finish setting an editor up only once it's first shown, restoring Draw Tabs.
+	if not script_editor.editor_script_changed.is_connected(_on_script_changed):
+		script_editor.editor_script_changed.connect(_on_script_changed)
+	for code_edit: Node in script_editor.find_children("*", "CodeEdit", true, false):
+		_attach(code_edit as CodeEdit)
 
 # Safe to call more than once.
 func cleanup() -> void:
 	var script_editor: ScriptEditor = EditorInterface.get_script_editor()
-	if script_editor.editor_script_changed.is_connected(_editor_script_changed):
-		script_editor.editor_script_changed.disconnect(_editor_script_changed)
+	if script_editor.editor_script_changed.is_connected(_on_script_changed):
+		script_editor.editor_script_changed.disconnect(_on_script_changed)
+	var tree: SceneTree = EditorInterface.get_base_control().get_tree()
+	if tree.node_added.is_connected(_on_node_added):
+		tree.node_added.disconnect(_on_node_added)
 
-	var godot_draw_tabs: bool = EditorInterface.get_editor_settings().get_setting(GODOT_DRAW_TABS)
+	var godot_draw_tabs: bool = EditorInterface.get_editor_settings().get_setting(Constants.GODOT_DRAW_TABS)
 	for i: int in len(ids_code_edits):
 		var code_edit: CodeEdit = instance_from_id(ids_code_edits[i])
 		if code_edit != null:
@@ -128,28 +105,27 @@ func cleanup() -> void:
 func handle_settings_change(changed_settings: PackedStringArray) -> void:
 	var needs_redraw: bool = false
 	for setting: String in changed_settings:
-		if not setting.begins_with(SETTINGS_ROOT):
+		if not setting.begins_with(Constants.INDENT_ROOT):
 			continue
 		needs_redraw = true
-		_sync_setting(setting)
+		_sync_setting(StringName(setting))
 
-	# Godot re-applies its own Draw Tabs value to every script editor when settings change, and we
-	# may run before it does. Deferring makes ours land last.
-	if needs_redraw or changed_settings.has(GODOT_DRAW_TABS):
+	# Deferred so it lands after Godot's own update; later re-applies are caught in _draw_appendix.
+	if needs_redraw or changed_settings.has(Constants.GODOT_DRAW_TABS):
 		_apply_tab_markers_to_all.call_deferred()
 
 	if needs_redraw:
 		for i: int in len(ids_code_edits):
 			var code_edit: CodeEdit = instance_from_id(ids_code_edits[i])
 			if code_edit != null:
-				code_edit.add_theme_constant_override("completion_lines", tweak_completion_lines)
-				code_edit.add_theme_constant_override("completion_max_width", tweak_completion_max_width)
+				code_edit.add_theme_constant_override(&"completion_lines", tweak_completion_lines)
+				code_edit.add_theme_constant_override(&"completion_max_width", tweak_completion_max_width)
 				code_edit.queue_redraw()
 
 # Tab markers and guides mark the same thing, so with guides on, the markers are just noise.
 # Godot's setting still decides when guides are off, or when show_tab_markers asks for both.
 func _apply_tab_markers(code_edit: CodeEdit) -> void:
-	var godot_draw_tabs: bool = EditorInterface.get_editor_settings().get_setting(GODOT_DRAW_TABS)
+	var godot_draw_tabs: bool = EditorInterface.get_editor_settings().get_setting(Constants.GODOT_DRAW_TABS)
 	code_edit.draw_tabs = godot_draw_tabs and (show_tab_markers or not draw_guidelines)
 
 func _apply_tab_markers_to_all() -> void:
@@ -161,106 +137,56 @@ func _apply_tab_markers_to_all() -> void:
 func _register_settings() -> void:
 	var editor_settings: EditorSettings = EditorInterface.get_editor_settings()
 
-	var current_version: int = 3
-	var stored_version: int = editor_settings.get_setting(SETTINGS_VERSION) if editor_settings.has_setting(SETTINGS_VERSION) else 0
-
-	if stored_version < current_version:
+	var stored_version: int = editor_settings.get_setting(Constants.INDENT_VERSION) if editor_settings.has_setting(Constants.INDENT_VERSION) else 0
+	if stored_version < Constants.INDENT_CURRENT_VERSION:
 		_migrate_settings(editor_settings)
-		editor_settings.set_setting(SETTINGS_VERSION, current_version)
+		editor_settings.set_setting(Constants.INDENT_VERSION, Constants.INDENT_CURRENT_VERSION)
 
-	_register_setting(editor_settings, GUIDELINES_DRAW, draw_guidelines, TYPE_BOOL)
-	_register_setting(editor_settings, GUIDELINES_SHOW_TAB_MARKERS, show_tab_markers, TYPE_BOOL)
-
-	_register_setting(editor_settings, GUIDELINES_COLOR, guideline_color, TYPE_COLOR)
-	_register_setting(editor_settings, GUIDELINES_ACTIVE_COLOR, guideline_active_color, TYPE_COLOR)
-	_register_setting(editor_settings, GUIDELINES_STYLE, guidelines_style, TYPE_INT, PROPERTY_HINT_ENUM, "Line, Closed line")
-	_register_setting(editor_settings, GUIDELINES_DRAW_SIDE, guideline_drawside, TYPE_INT, PROPERTY_HINT_ENUM, "Left, Middle, Right")
-	_register_setting(editor_settings, GUIDELINES_WIDTH, guideline_width, TYPE_FLOAT, PROPERTY_HINT_RANGE, "0.5,5.0,0.5")
-	_register_setting(editor_settings, GUIDELINES_Y_OFFSET, guideline_y_offset, TYPE_FLOAT, PROPERTY_HINT_RANGE, "-10,10,0.5")
-	_register_setting(editor_settings, GUIDELINES_DRAW_ROOT_GUIDES, guideline_draw_root_guides, TYPE_BOOL)
-	_register_setting(editor_settings, GUIDELINES_ACTIVE_WIDTH, guideline_active_width, TYPE_FLOAT, PROPERTY_HINT_RANGE, "0.5,6.0,0.5")
-
-	_register_setting(editor_settings, GUIDELINES_KEEP_CARET, guideline_keep_caret, TYPE_BOOL)
-
-	_register_setting(editor_settings, RAINBOW_MODE, rainbow_mode, TYPE_INT, PROPERTY_HINT_ENUM, "Off, By keyword, By depth")
-
-	_register_setting(editor_settings, FOLDMARKS_DRAW, draw_foldmarks, TYPE_BOOL)
-	_register_setting(editor_settings, FOLDMARKS_COLOR, foldmark_color, TYPE_COLOR)
-	_register_setting(editor_settings, FOLDMARKS_WIDTH, foldmark_width, TYPE_FLOAT, PROPERTY_HINT_RANGE, "1,10,0.5")
-	_register_setting(editor_settings, FOLDMARKS_X_OFFSET, foldmark_x_offset, TYPE_FLOAT, PROPERTY_HINT_RANGE, "-20,20,1")
-	_register_setting(editor_settings, FOLDMARKS_Y_OFFSET, foldmark_y_offset, TYPE_FLOAT, PROPERTY_HINT_RANGE, "-10,10,0.5")
-
-	_register_setting(editor_settings, TWEAKS_COMPLETION_LINES, tweak_completion_lines, TYPE_INT, PROPERTY_HINT_RANGE, "0,20,1")
-	_register_setting(editor_settings, TWEAKS_COMPLETION_MAX_WIDTH, tweak_completion_max_width, TYPE_INT, PROPERTY_HINT_RANGE, "10,100,1")
+	for setting: StringName in SETTING_INFO:
+		_register_setting(editor_settings, setting, SETTING_INFO[setting])
 
 func _migrate_settings(editor_settings: EditorSettings) -> void:
-	var old_to_new: Dictionary = {
-		"Quill/IndentGuidelines/guidelines/draw": "Quill/IndentGuidelines/general/draw",
-		"Quill/IndentGuidelines/guidelines/color": "Quill/IndentGuidelines/appearance/color",
-		"Quill/IndentGuidelines/guidelines/active_color": "Quill/IndentGuidelines/appearance/active_color",
-		"Quill/IndentGuidelines/guidelines/style": "Quill/IndentGuidelines/appearance/style",
-		"Quill/IndentGuidelines/guidelines/draw_side": "Quill/IndentGuidelines/appearance/draw_side",
-		"Quill/IndentGuidelines/guidelines/width": "Quill/IndentGuidelines/appearance/width",
-		"Quill/IndentGuidelines/guidelines/keep_caret": "Quill/IndentGuidelines/behavior/keep_caret",
-		"Quill/IndentGuidelines/guidelines/y_offset": "Quill/IndentGuidelines/appearance/y_offset",
-		"Quill/IndentGuidelines/guidelines/draw_root_guides": "Quill/IndentGuidelines/appearance/draw_root_guides"
-	}
-	for old_path: String in old_to_new:
+	for old_path: String in Constants.INDENT_RENAMES:
 		if editor_settings.has_setting(old_path):
 			var val: Variant = editor_settings.get_setting(old_path)
-			var new_path: String = old_to_new[old_path]
 			editor_settings.erase(old_path)
-			editor_settings.set_setting(new_path, val)
+			editor_settings.set_setting(Constants.INDENT_RENAMES[old_path], val)
 
 	# v3: rainbow on/off became a mode, and "on" meant colour by keyword.
-	if editor_settings.has_setting(RAINBOW_ENABLED_OLD):
-		var was_enabled: bool = editor_settings.get_setting(RAINBOW_ENABLED_OLD)
-		editor_settings.erase(RAINBOW_ENABLED_OLD)
-		if not editor_settings.has_setting(RAINBOW_MODE):
-			editor_settings.set_setting(RAINBOW_MODE, RainbowMode.KEYWORD if was_enabled else RainbowMode.OFF)
+	if editor_settings.has_setting(Constants.RAINBOW_ENABLED_OLD):
+		var was_enabled: bool = editor_settings.get_setting(Constants.RAINBOW_ENABLED_OLD)
+		editor_settings.erase(Constants.RAINBOW_ENABLED_OLD)
+		if not editor_settings.has_setting(Constants.RAINBOW_MODE):
+			editor_settings.set_setting(Constants.RAINBOW_MODE, Constants.RainbowMode.KEYWORD if was_enabled else Constants.RainbowMode.OFF)
 
-func _register_setting(editor_settings: EditorSettings, setting_name: StringName, default_value: Variant, type: int, hint: int = PROPERTY_HINT_NONE, hint_string: String = "") -> void:
+# info is a SETTING_INFO entry.
+func _register_setting(editor_settings: EditorSettings, setting_name: StringName, info: Array) -> void:
+	var default_value: Variant = get(info[0])
 	if not editor_settings.has_setting(setting_name):
 		editor_settings.set_setting(setting_name, default_value)
 		editor_settings.set_initial_value(setting_name, default_value, false)
 
-	if hint != PROPERTY_HINT_NONE:
-		var property_info: Dictionary = {
+	if info.size() > 2:
+		editor_settings.add_property_info({
 			"name": setting_name,
-			"type": type,
-			"hint": hint,
-			"hint_string": hint_string
-		}
-		editor_settings.add_property_info(property_info)
-
+			"type": info[1],
+			"hint": info[2],
+			"hint_string": info[3],
+		})
 
 	_sync_setting(setting_name)
 
 func _sync_setting(setting_name: StringName) -> void:
 	var editor_settings: EditorSettings = EditorInterface.get_editor_settings()
-	if not editor_settings.has_setting(setting_name):
-		return
-
-	match setting_name:
-		GUIDELINES_DRAW: draw_guidelines = editor_settings.get_setting(setting_name)
-		GUIDELINES_SHOW_TAB_MARKERS: show_tab_markers = editor_settings.get_setting(setting_name)
-		GUIDELINES_COLOR: guideline_color = editor_settings.get_setting(setting_name)
-		GUIDELINES_ACTIVE_COLOR: guideline_active_color = editor_settings.get_setting(setting_name)
-		GUIDELINES_STYLE: guidelines_style = editor_settings.get_setting(setting_name)
-		GUIDELINES_DRAW_SIDE: guideline_drawside = editor_settings.get_setting(setting_name)
-		GUIDELINES_WIDTH: guideline_width = editor_settings.get_setting(setting_name)
-		GUIDELINES_KEEP_CARET: guideline_keep_caret = editor_settings.get_setting(setting_name)
-		GUIDELINES_Y_OFFSET: guideline_y_offset = editor_settings.get_setting(setting_name)
-		GUIDELINES_DRAW_ROOT_GUIDES: guideline_draw_root_guides = editor_settings.get_setting(setting_name)
-		GUIDELINES_ACTIVE_WIDTH: guideline_active_width = editor_settings.get_setting(setting_name)
-		FOLDMARKS_DRAW: draw_foldmarks = editor_settings.get_setting(setting_name)
-		FOLDMARKS_COLOR: foldmark_color = editor_settings.get_setting(setting_name)
-		FOLDMARKS_WIDTH: foldmark_width = editor_settings.get_setting(setting_name)
-		FOLDMARKS_X_OFFSET: foldmark_x_offset = editor_settings.get_setting(setting_name)
-		FOLDMARKS_Y_OFFSET: foldmark_y_offset = editor_settings.get_setting(setting_name)
-		TWEAKS_COMPLETION_LINES: tweak_completion_lines = editor_settings.get_setting(setting_name)
-		TWEAKS_COMPLETION_MAX_WIDTH: tweak_completion_max_width = editor_settings.get_setting(setting_name)
-		RAINBOW_MODE: rainbow_mode = editor_settings.get_setting(setting_name)
+	if SETTING_INFO.has(setting_name) and editor_settings.has_setting(setting_name):
+		var property: StringName = SETTING_INFO[setting_name][0]
+		var value: Variant = editor_settings.get_setting(setting_name)
+		# set() turns a wrong type into zero without a word; keep the current value instead.
+		var numbers: Array[int] = [TYPE_BOOL, TYPE_INT, TYPE_FLOAT]
+		if typeof(value) == typeof(get(property)) or (typeof(value) in numbers and typeof(get(property)) in numbers):
+			set(property, value)
+		else:
+			push_error("Quill IDE: ignoring a setting of the wrong type: %s" % setting_name)
 
 
 func scaled(p_val: float) -> float:
@@ -368,12 +294,25 @@ func build_lines(code_edit: CodeEdit, p_lines_from: int, p_lines_to: int, output
 			v.height += 1
 		output.append(v)
 
-func _editor_script_changed(_s: Script) -> void:
-	var code_edit: CodeEdit = _try_get_code_edit()
-	if not code_edit:
+func _on_node_added(node: Node) -> void:
+	if node is CodeEdit and EditorInterface.get_script_editor().is_ancestor_of(node):
+		# Deferred: the editor is still being built. By id, as it may close before the call.
+		_attach_by_id.call_deferred(node.get_instance_id())
+
+func _attach_by_id(id: int) -> void:
+	var code_edit: CodeEdit = instance_from_id(id) as CodeEdit
+	if code_edit and code_edit.is_inside_tree():
+		_attach(code_edit)
+
+func _on_script_changed(_script: Script) -> void:
+	_apply_tab_markers_to_all.call_deferred()
+
+func _attach(code_edit: CodeEdit) -> void:
+	var hooked: int = code_edit.get_instance_id()
+	if bound_draw_callables.has(hooked) and code_edit.draw.is_connected(bound_draw_callables[hooked]):
 		return
 
-	if Engine.get_version_info().hex >= 0x040600:
+	if Engine.get_version_info().hex >= Constants.VERSION_4_6:
 		code_edit.clip_contents = true
 
 
@@ -397,8 +336,8 @@ func _editor_script_changed(_s: Script) -> void:
 	rids_code_edits.push_back(draw_rid)
 
 
-	code_edit.add_theme_constant_override("completion_lines", tweak_completion_lines)
-	code_edit.add_theme_constant_override("completion_max_width", tweak_completion_max_width)
+	code_edit.add_theme_constant_override(&"completion_lines", tweak_completion_lines)
+	code_edit.add_theme_constant_override(&"completion_max_width", tweak_completion_max_width)
 
 	var bound_fn: Callable = _draw_appendix.bind(code_edit, draw_rid)
 	bound_draw_callables[instance_id] = bound_fn
@@ -406,23 +345,11 @@ func _editor_script_changed(_s: Script) -> void:
 	_apply_tab_markers(code_edit)
 	code_edit.queue_redraw()
 
-# The current CodeEdit, or null if there isn't one or we've already hooked it.
-func _try_get_code_edit() -> CodeEdit:
-	var script_editor: ScriptEditor = EditorInterface.get_script_editor()
-	if not script_editor:
-		return null
-	var editor_base: ScriptEditorBase = script_editor.get_current_editor()
-	if not editor_base:
-		return null
-	var code_edit: Control = editor_base.get_base_editor()
-	if code_edit is CodeEdit:
-		var id: int = code_edit.get_instance_id()
-		var found: bool = bound_draw_callables.has(id) and code_edit.draw.is_connected(bound_draw_callables[id])
-		if not found:
-			return code_edit
-	return null
-
 func _draw_appendix(code_edit: CodeEdit, draw_rid: RID) -> void:
+	# Godot puts its Draw Tabs value back some time after many settings changes, which redraws.
+	if code_edit.draw_tabs and draw_guidelines and not show_tab_markers:
+		code_edit.set_deferred(&"draw_tabs", false)
+
 	var lines_count: int = code_edit.get_line_count()
 	var style_box: StyleBox = code_edit.get_theme_stylebox("normal")
 	var font: Font = code_edit.get_theme_font("font")
@@ -444,11 +371,11 @@ func _draw_appendix(code_edit: CodeEdit, draw_rid: RID) -> void:
 
 	# Build a bit past the bottom of the view so guides don't pop in while scrolling.
 	var visible_lines_from: int = maxi(code_edit.get_first_visible_line(), 0)
-	var visible_lines_to: int = mini(code_edit.get_last_full_visible_line() + int(code_edit.scroll_smooth) + 10, lines_count)
+	var visible_lines_to: int = mini(code_edit.get_last_full_visible_line() + int(code_edit.scroll_smooth) + Constants.GUIDE_LOOKAHEAD_LINES, lines_count)
 
 	var vscroll_delta: float = v_scroll - floorf(v_scroll)
 
-	if lines_count - visible_lines_to <= 10:
+	if lines_count - visible_lines_to <= Constants.GUIDE_LOOKAHEAD_LINES:
 		visible_lines_to = lines_count
 
 	var output: Array[LineInCodeEditor]
@@ -468,12 +395,12 @@ func _get_caret_indent(code_edit: CodeEdit, caret_line: int) -> int:
 		return code_edit.get_indent_level(caret_line)
 	var line_count: int = code_edit.get_line_count()
 	var next_indent: int = 0
-	for i: int in range(caret_line + 1, mini(caret_line + 100, line_count)):
+	for i: int in range(caret_line + 1, mini(caret_line + Constants.BLANK_LINE_SCAN, line_count)):
 		if not code_edit.get_line(i).strip_edges().is_empty():
 			next_indent = code_edit.get_indent_level(i)
 			break
 	var prev_indent: int = 0
-	for i: int in range(caret_line - 1, maxi(caret_line - 100, -1), -1):
+	for i: int in range(caret_line - 1, maxi(caret_line - Constants.BLANK_LINE_SCAN, -1), -1):
 		if not code_edit.get_line(i).strip_edges().is_empty():
 			prev_indent = code_edit.get_indent_level(i)
 			break
@@ -534,11 +461,11 @@ func _draw_guidelines(code_edit: CodeEdit, draw_rid: RID, output: Array[LineInCo
 		var is_active: bool = caret_idx >= line_data.lineno_from and caret_idx <= line_data.lineno_to and caret_indent == line_data.indent + indent_size
 		var color: Color
 		match rainbow_mode:
-			RainbowMode.KEYWORD:
+			Constants.RainbowMode.KEYWORD:
 				color = _get_rainbow_color(code_edit, line_data, caret_idx, caret_indent, indent_size)
-			RainbowMode.DEPTH:
-				var depth_color: Color = DEPTH_COLORS[(line_data.indent / indent_size) % DEPTH_COLORS.size()]
-				color = Color(depth_color, 0.85 if is_active else 0.35)
+			Constants.RainbowMode.DEPTH:
+				var depth_color: Color = Constants.DEPTH_COLORS[(line_data.indent / indent_size) % Constants.DEPTH_COLORS.size()]
+				color = Color(depth_color, Constants.DEPTH_ACTIVE_ALPHA if is_active else Constants.INACTIVE_GUIDE_ALPHA)
 			_:
 				color = guideline_active_color if is_active else guideline_color
 		var line_no: int = line_data.lineno_to
@@ -548,7 +475,7 @@ func _draw_guidelines(code_edit: CodeEdit, draw_rid: RID, output: Array[LineInCo
 		var point_end: Vector2 = point_start + Vector2(0.0, row_height * line_data.height - offset_y + guideline_y_offset)
 		var segments: PackedVector2Array = [point_start, point_end]
 
-		if guidelines_style == GuidelinesStyle.LINE_CLOSE and line_data.close_width > 0:
+		if guidelines_style == Constants.GuidelinesStyle.LINE_CLOSE and line_data.close_width > 0:
 			var point_side: Vector2 = point_end + Vector2(line_data.close_width * space_width - guideline_offset, 0.0)
 			segments.append_array([point_end, point_side])
 			block_ends.append(line_no)
@@ -575,66 +502,30 @@ func _get_rainbow_color(code_edit: CodeEdit, line_data: LineInCodeEditor, caret_
 	var source_line: int = line_data.source_lineno if line_data.source_lineno >= 0 else line_data.lineno_from
 	var line_text: String = code_edit.get_line(source_line).strip_edges()
 
-	var keyword: String
-	if line_text.begins_with("static "):
-		var rest: String = line_text.substr(7).strip_edges()
-		keyword = rest.get_slice(" ", 0)
-	else:
-		keyword = line_text.get_slice(" ", 0)
-
-	var base_color: Color
-	match keyword:
-		"func":
-			base_color = Color(1.0, 0.33, 0.33)
-		"if", "elif", "else":
-			base_color = Color(0.33, 0.53, 1.0)
-		"for", "while":
-			base_color = Color(0.33, 1.0, 0.53)
-		"match":
-			base_color = Color(1.0, 0.67, 0.2)
-		"class", "class_name":
-			base_color = Color(1.0, 1.0, 0.4)
-		"enum":
-			base_color = Color(0.33, 1.0, 1.0)
-		"signal":
-			base_color = Color(1.0, 0.4, 0.8)
-		"var":
-			base_color = Color(0.2, 0.8, 0.8)
-		"const":
-			base_color = Color(0.67, 0.67, 0.67)
-		"extends":
-			base_color = Color(0.67, 0.4, 1.0)
-		"@export", "@onready":
-			base_color = Color(0.4, 0.87, 0.4)
-		_:
-			base_color = guideline_color
+	var keyword: String = _leading_keyword(line_text)
+	var base_color: Color = Constants.KEYWORD_COLORS.get(keyword, guideline_color)
 
 	# Caret sitting on a block header (func, if, ...) also lights up the guide below it.
 	if not is_active and caret_indent == line_data.indent:
 		var caret_text: String = code_edit.get_line(caret_idx).strip_edges()
-		var caret_keyword: String
-		if caret_text.begins_with("static "):
-			caret_keyword = caret_text.substr(7).strip_edges().get_slice(" ", 0)
-		else:
-			caret_keyword = caret_text.get_slice(" ", 0)
-		if _is_scope_keyword(caret_keyword):
+		if Constants.SCOPE_KEYWORDS.has(_leading_keyword(caret_text)):
 			is_active = true
 
 	if is_active:
 		return Color(
-			minf(base_color.r * 1.6, 1.0),
-			minf(base_color.g * 1.6, 1.0),
-			minf(base_color.b * 1.6, 1.0),
-			minf(base_color.a * 1.8, 0.85)
+			minf(base_color.r * Constants.ACTIVE_BRIGHTEN, 1.0),
+			minf(base_color.g * Constants.ACTIVE_BRIGHTEN, 1.0),
+			minf(base_color.b * Constants.ACTIVE_BRIGHTEN, 1.0),
+			minf(base_color.a * Constants.ACTIVE_ALPHA_BOOST, Constants.ACTIVE_MAX_ALPHA)
 		)
 	else:
-		return Color(base_color.r, base_color.g, base_color.b, 0.35)
+		return Color(base_color.r, base_color.g, base_color.b, Constants.INACTIVE_GUIDE_ALPHA)
 
-func _is_scope_keyword(keyword: String) -> bool:
-	match keyword:
-		"func", "if", "elif", "else", "for", "while", "match", "class", "class_name", "enum", "signal":
-			return true
-	return false
+# The first word of a line, looking past "static".
+func _leading_keyword(stripped: String) -> String:
+	if stripped.begins_with("static "):
+		stripped = stripped.trim_prefix("static ").strip_edges()
+	return stripped.get_slice(" ", 0)
 
 func _draw_foldmarks(code_edit: CodeEdit, draw_rid: RID, foldedlines: PackedInt32Array, xmargin_beg: int, row_height: int, vscroll_delta: float) -> void:
 	var _x: float = xmargin_beg + foldmark_x_offset

@@ -7,11 +7,8 @@ extends RefCounted
 
 signal changed
 
-const MAX_ENTRIES: int = 50
-const MAX_RECENT_FILES: int = 30
-const MIN_JUMP_LINES: int = 10
-const PROJECT_METADATA_SECTION: String = "quill_ide"
-const RECENT_FILES_KEY: String = "recent_files"
+const Constants = preload("res://addons/quill-ide/plugs/constants.gd")
+const UiUtils = preload("res://addons/quill-ide/plugs/ui_utils.gd")
 
 # Entries: { path, line, column }. index points at the current location.
 var entries: Array[Dictionary] = []
@@ -23,7 +20,7 @@ var last_text_version: int = -1
 var navigating: bool = false
 
 func init():
-	recent_files = EditorInterface.get_editor_settings().get_project_metadata(PROJECT_METADATA_SECTION, RECENT_FILES_KEY, PackedStringArray())
+	recent_files = EditorInterface.get_editor_settings().get_project_metadata(Constants.PROJECT_METADATA_SECTION, Constants.RECENT_FILES_KEY, PackedStringArray())
 
 	var script_editor: ScriptEditor = EditorInterface.get_script_editor()
 	script_editor.editor_script_changed.connect(_on_active_script_changed)
@@ -65,9 +62,9 @@ func record_recent_file(path: String):
 	if existing != -1:
 		recent_files.remove_at(existing)
 	recent_files.insert(0, path)
-	if recent_files.size() > MAX_RECENT_FILES:
-		recent_files.resize(MAX_RECENT_FILES)
-	EditorInterface.get_editor_settings().set_project_metadata(PROJECT_METADATA_SECTION, RECENT_FILES_KEY, recent_files)
+	if recent_files.size() > Constants.MAX_RECENT_FILES:
+		recent_files.resize(Constants.MAX_RECENT_FILES)
+	EditorInterface.get_editor_settings().set_project_metadata(Constants.PROJECT_METADATA_SECTION, Constants.RECENT_FILES_KEY, recent_files)
 #endregion
 
 func _on_active_script_changed(script: Script):
@@ -81,10 +78,7 @@ func _on_active_script_changed(script: Script):
 		_push(location)
 
 func _attach_current_code_edit():
-	var new_code_edit: CodeEdit = null
-	var editor_base: ScriptEditorBase = EditorInterface.get_script_editor().get_current_editor()
-	if editor_base and editor_base.get_base_editor() is CodeEdit:
-		new_code_edit = editor_base.get_base_editor()
+	var new_code_edit: CodeEdit = UiUtils.current_code_edit()
 	if new_code_edit == code_edit:
 		return
 
@@ -111,7 +105,7 @@ func _on_caret_changed():
 	var edited: bool = text_version != last_text_version
 	last_text_version = text_version
 
-	var jump_lines: int = maxi(MIN_JUMP_LINES, code_edit.get_visible_line_count())
+	var jump_lines: int = maxi(Constants.MIN_JUMP_LINES, code_edit.get_visible_line_count())
 	var current: Dictionary = entries[index] if index >= 0 else {}
 	if not edited and (current.is_empty() or current[&"path"] != location[&"path"] or absi(current[&"line"] - location[&"line"]) > jump_lines):
 		_push(location)
@@ -133,7 +127,7 @@ func _push(location: Dictionary):
 		return
 	entries.resize(index + 1)
 	entries.append(location)
-	if entries.size() > MAX_ENTRIES:
+	if entries.size() > Constants.MAX_HISTORY_ENTRIES:
 		entries.pop_front()
 	index = entries.size() - 1
 	changed.emit()
@@ -176,6 +170,6 @@ func _finish_navigation(entry: Dictionary):
 # Built-in scripts live inside a scene, so record the scene file instead.
 func _get_file_path(resource: Resource) -> String:
 	var path: String = resource.resource_path
-	if path.contains("::"):
-		path = path.get_slice("::", 0)
+	if path.contains(Constants.SUB_RESOURCE_MARKER):
+		path = path.get_slice(Constants.SUB_RESOURCE_MARKER, 0)
 	return path

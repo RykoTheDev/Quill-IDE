@@ -6,7 +6,7 @@ extends AcceptDialog
 
 const ProjectFiles = preload("res://addons/quill-ide/plugs/project_files.gd")
 
-const NAME: StringName = &"QuillUsagesPopup"
+const Constants = preload("res://addons/quill-ide/plugs/constants.gd")
 
 var icon_manager: IconManager
 var results_tree: Tree
@@ -14,7 +14,7 @@ var summary_label: Label
 var attribute_regex: RegEx = RegEx.create_from_string("(\\w+)=\"([^\"]*)\"")
 
 func _init():
-	name = NAME
+	name = Constants.USAGES_POPUP_NAME
 	title = "Find Usages"
 	ok_button_text = "Close"
 	# Not modal: you can click a result, look at the code, and come back for the next one.
@@ -30,7 +30,7 @@ func _init():
 	results_tree = Tree.new()
 	results_tree.hide_root = true
 	results_tree.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	results_tree.custom_minimum_size = Vector2(0, 300)
+	results_tree.custom_minimum_size = Constants.USAGES_TREE_MIN_SIZE
 	results_tree.allow_reselect = true
 	results_tree.item_selected.connect(_on_item_activated)
 	vbox.add_child(results_tree)
@@ -40,7 +40,7 @@ func _init():
 func show_usages(symbol_name: String, kind: StringName, declaring_path: String):
 	results_tree.clear()
 	var root: TreeItem = results_tree.create_item()
-	var include_addons: bool = declaring_path.begins_with(ProjectFiles.ADDONS)
+	var include_addons: bool = declaring_path.begins_with(Constants.ADDONS_DIR)
 	var word_regex: RegEx = RegEx.create_from_string("\\b" + symbol_name + "\\b")
 	var total: int = 0
 
@@ -100,7 +100,7 @@ func show_usages(symbol_name: String, kind: StringName, declaring_path: String):
 
 	title = "Usages of '%s'" % symbol_name
 	summary_label.text = "%d result%s" % [total, "" if total == 1 else "s"] if total > 0 else "No usages found."
-	popup_centered(Vector2i(Vector2(720, 420) * EditorInterface.get_editor_scale()))
+	popup_centered(Vector2i(Constants.USAGES_DIALOG_SIZE * EditorInterface.get_editor_scale()))
 
 func _add_file_item(root: TreeItem, path: String) -> TreeItem:
 	var item: TreeItem = results_tree.create_item(root)
