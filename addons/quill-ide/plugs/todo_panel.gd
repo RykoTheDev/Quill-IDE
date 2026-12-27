@@ -6,42 +6,34 @@ extends VBoxContainer
 
 const ProjectFiles = preload("res://addons/quill-ide/plugs/project_files.gd")
 
-const MAX_HEIGHT: int = 150
-const TAG_COLORS: Dictionary[String, Color] = {
-	"TODO": Color(0.95, 0.8, 0.35),
-	"FIXME": Color(1.0, 0.45, 0.4),
-	"BUG": Color(1.0, 0.45, 0.4),
-	"HACK": Color(1.0, 0.65, 0.3),
-	"XXX": Color(1.0, 0.65, 0.3),
-	"NOTE": Color(0.5, 0.75, 1.0),
-}
+const Constants = preload("res://addons/quill-ide/plugs/constants.gd")
 
 var settings_manager: QuillSettingsManager
 var header_label: Label
 var toggle_btn: Button
 var items_tree: Tree
-var tag_regex: RegEx = RegEx.create_from_string("#\\s*(TODO|FIXME|BUG|HACK|XXX|NOTE)\\b:?\\s*(.*)$")
+var tag_regex: RegEx = RegEx.create_from_string("#\\s*(%s)\\b:?\\s*(.*)$" % "|".join(Constants.TODO_TAG_COLORS.keys()))
 var expanded: bool = true
 
 func init(settings_mgr: QuillSettingsManager, header_style_normal: StyleBox, header_style_hover: StyleBox, header_style_pressed: StyleBox):
 	settings_manager = settings_mgr
-	name = &"QuillTodos"
+	name = Constants.TODOS_NAME
 	size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	size_flags_vertical = Control.SIZE_SHRINK_BEGIN
 
 	var header: HBoxContainer = HBoxContainer.new()
-	header.custom_minimum_size.y = 24
+	header.custom_minimum_size.y = Constants.SECTION_HEADER_HEIGHT
 	add_child(header)
 
 	header_label = Label.new()
 	header_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	header_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	header_label.add_theme_font_size_override("font_size", 12)
+	header_label.add_theme_font_size_override("font_size", Constants.SECTION_FONT_SIZE)
 	header.add_child(header_label)
 
 	toggle_btn = Button.new()
 	toggle_btn.text = "Hide"
-	toggle_btn.custom_minimum_size.x = 60
+	toggle_btn.custom_minimum_size.x = Constants.SMALL_BUTTON_WIDTH
 	toggle_btn.add_theme_stylebox_override("normal", header_style_normal)
 	toggle_btn.add_theme_stylebox_override("hover", header_style_hover)
 	toggle_btn.add_theme_stylebox_override("pressed", header_style_pressed)
@@ -85,7 +77,7 @@ func refresh():
 			var text: String = result.get_string(2).strip_edges()
 			var item: TreeItem = items_tree.create_item(root)
 			item.set_text(0, "%s  %s" % [tag, text if not text.is_empty() else "(no text)"])
-			item.set_custom_color(0, TAG_COLORS.get(tag, Color.WHITE))
+			item.set_custom_color(0, Constants.TODO_TAG_COLORS.get(tag, Color.WHITE))
 			item.set_suffix(0, "  %s:%d" % [path.get_file(), i + 1])
 			item.set_tooltip_text(0, "%s:%d" % [path, i + 1])
 			item.set_metadata(0, { &"path": path, &"line": i, &"column": result.get_start() })
@@ -98,7 +90,7 @@ func _update_size(count: int):
 	items_tree.visible = expanded and count > 0
 	toggle_btn.visible = count > 0
 	toggle_btn.text = "Hide" if expanded else "Show"
-	custom_minimum_size.y = MAX_HEIGHT if items_tree.visible else 24
+	custom_minimum_size.y = Constants.TODOS_MAX_HEIGHT if items_tree.visible else Constants.SECTION_HEADER_HEIGHT
 
 func _on_toggle_pressed():
 	expanded = not expanded

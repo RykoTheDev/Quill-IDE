@@ -10,26 +10,17 @@ extends Control
 ## Block carets and overtype mode are left to Godot: there the caret also recolours the character
 ## under it, which an overlay can't reproduce, so we step aside and show the native one.
 
-const NAME: StringName = &"QuillSmoothCaret"
-const GODOT_CARET_COLOR: StringName = &"text_editor/theme/highlighting/caret_color"
-const SCROLL_DURATION: float = 0.15
-
-enum Mode { OFF, ALWAYS, EXPLICIT }
-enum Motion { EASE_OUT, GLIDE, TRAIL }
-enum BlinkStyle { SOLID, FADE }
+const Constants = preload("res://addons/quill-ide/plugs/constants.gd")
 
 var code_edit: CodeEdit
-var mode: Mode = Mode.ALWAYS
-var motion: Motion = Motion.GLIDE
-## Glide length in seconds (the trail's head uses a bit less).
-var duration: float = 0.09
-## Catch-up rate for Ease out and for the trail's tail. Higher is snappier.
-var speed: float = 20.0
-## Seconds for caret moves caused by editing (typing, deleting, joining lines). 0 keeps the caret
-## stuck to the text; anything long falls behind fast typing.
-var typing_duration: float = 0.0
-var blink_style: BlinkStyle = BlinkStyle.FADE
-var smooth_scroll: bool = true
+# Defaults and what each one means are in Constants.
+var mode: Constants.CaretMode = Constants.DEFAULT_CARET_MODE
+var motion: Constants.CaretMotion = Constants.DEFAULT_CARET_MOTION
+var duration: float = Constants.DEFAULT_CARET_DURATION
+var speed: float = Constants.DEFAULT_CARET_SPEED
+var typing_duration: float = Constants.DEFAULT_CARET_TYPING_DURATION
+var blink_style: Constants.CaretBlink = Constants.DEFAULT_CARET_BLINK
+var smooth_scroll: bool = Constants.DEFAULT_CARET_SMOOTH_SCROLL
 
 var native_caret_color: Color
 var carets: Array[CaretState] = []
@@ -69,13 +60,15 @@ class CaretState:
 func attach(target: CodeEdit, config: Dictionary):
 	code_edit = target
 	configure(config)
-	name = NAME
+	name = Constants.CARET_NAME
+	# Never draw outside the editor (a move can start or end just past its bottom edge).
+	clip_contents = true
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	focus_mode = Control.FOCUS_NONE
 
 	# Prefer the colour the editor is actually using; the setting is the fallback in case a dead
 	# instance left the caret transparent.
-	native_caret_color = EditorInterface.get_editor_settings().get_setting(GODOT_CARET_COLOR)
+	native_caret_color = EditorInterface.get_editor_settings().get_setting(Constants.GODOT_CARET_COLOR)
 	var current: Color = code_edit.get_theme_color(&"caret_color")
 	if current.a > 0.0:
 		native_caret_color = current
@@ -83,6 +76,8 @@ func attach(target: CodeEdit, config: Dictionary):
 	code_edit.add_child(self)
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	code_edit.caret_changed.connect(_restart_blink)
+	# Godot rewrites the code colours a while after a theme or preset change; this is when they land.
+	code_edit.theme_changed.connect(refresh_color)
 	last_text_version = code_edit.get_version()
 	last_scroll_v = code_edit.scroll_vertical
 
@@ -97,16 +92,32 @@ func configure(config: Dictionary):
 	blink_alpha = 1.0
 	queue_redraw()
 
+## Takes up a changed caret colour: the editor's own is hidden, so it can't be read back.
+func refresh_color() -> void:
+	native_caret_color = EditorInterface.get_editor_settings().get_setting(Constants.GODOT_CARET_COLOR)
+	queue_redraw()
+
 ## Puts the native caret back and removes the overlay.
 func detach():
 	if is_instance_valid(code_edit):
 		if code_edit.caret_changed.is_connected(_restart_blink):
 			code_edit.caret_changed.disconnect(_restart_blink)
+		if code_edit.theme_changed.is_connected(refresh_color):
+			code_edit.theme_changed.disconnect(refresh_color)
 		_show_native_caret()
 	if get_parent():
 		get_parent().remove_child(self)
 	if not is_queued_for_deletion():
 		queue_free()
+
+func _notification(what: int) -> void:
+	# A tab that was hidden has stale positions; gliding from them on return looks like a stray caret.
+	if what == NOTIFICATION_VISIBILITY_CHANGED:
+		carets.clear()
+		scroll_animating = false
+		if is_instance_valid(code_edit):
+			last_scroll_v = code_edit.scroll_vertical
+		queue_redraw()
 
 func _process(delta: float):
 	if not is_instance_valid(code_edit) or not is_visible_in_tree():
@@ -129,7 +140,8 @@ func _process(delta: float):
 			carets.append(CaretState.new())
 
 	var changed: bool = false
-	if smooth_scroll and _update_scroll(delta):
+	# Godot's own smooth scrolling already animates the view; two at once fight each other.
+	if smooth_scroll and not code_edit.scroll_smooth and _update_scroll(delta):
 		changed = true
 
 	var line_height: float = code_edit.get_line_height()
@@ -154,7 +166,7 @@ func _process(delta: float):
 			# a line it says "not visible" until Godot redraws. Hold the caret for a couple of frames
 			# instead of letting it blink out. state.cell stays as it was, and we remember the edit,
 			# so the move is still seen as typing once the position comes back.
-			if state.head.x >= 0.0 and state.hold_frames < 2:
+			if state.head.x >= 0.0 and state.hold_frames < Constants.CARET_HOLD_FRAMES:
 				state.hold_frames += 1
 				state.edit_pending = state.edit_pending or edited
 				continue
@@ -177,7 +189,7 @@ func _process(delta: float):
 
 		# The text changed and the caret's spot with it: typing, deleting, Enter, joining lines.
 		var typing: bool = caret_edited and (cell_changed or target != state.end)
-		if snap_all or state.head.x < 0.0 or (typing and (mode == Mode.EXPLICIT or typing_duration <= 0.0)):
+		if snap_all or state.head.x < 0.0 or (typing and (mode == Constants.CaretMode.EXPLICIT or typing_duration <= 0.0)):
 			# Appearing, zooming, or an edit with typing animation off: stick to the text.
 			state.head = target
 			state.tail = target
@@ -194,7 +206,9 @@ func _process(delta: float):
 				# Same move, corrected target (Godot's caret x lands a frame late, folds shift lines).
 				# Retarget without restarting, so the motion doesn't stutter.
 				state.end = target
-			_advance(state, delta)
+			# Only a move in progress: a caret that just appeared has no start to glide from.
+			if state.moving:
+				_advance(state, delta)
 
 		if state.head != previous_head or state.tail != previous_tail:
 			changed = true
@@ -215,34 +229,40 @@ func _process(delta: float):
 		queue_redraw()
 
 func _advance(state: CaretState, delta: float):
-	# Edits get a short, plain ease-out whatever the motion style, so typing never trails behind.
+	# Edits get a short, plain ease whatever the motion style, so typing never trails behind.
 	if state.typing:
 		state.elapsed += delta
 		var t: float = clampf(state.elapsed / maxf(typing_duration, 0.001), 0.0, 1.0)
-		state.head = state.start.lerp(state.end, _ease_out(t))
+		state.head = state.start.lerp(state.end, _css_ease(t) if motion == Constants.CaretMotion.SMOOTH else _ease_out(t))
 		state.tail = state.head
 		state.moving = t < 1.0
 		return
 
 	match motion:
-		Motion.EASE_OUT:
+		Constants.CaretMotion.SMOOTH:
+			state.elapsed += delta
+			var t: float = clampf(state.elapsed / maxf(duration, 0.001), 0.0, 1.0)
+			state.head = state.start.lerp(state.end, _css_ease(t))
+			state.tail = state.head
+			state.moving = t < 1.0
+		Constants.CaretMotion.EASE_OUT:
 			# Covers the same fraction of the remaining distance per second, at any frame rate.
 			state.head = state.head.lerp(state.end, 1.0 - exp(-speed * delta))
 			if state.head.distance_squared_to(state.end) < 0.25:
 				state.head = state.end
 			state.tail = state.head
 			state.moving = state.head != state.end
-		Motion.GLIDE:
+		Constants.CaretMotion.GLIDE:
 			state.elapsed += delta
 			var t: float = clampf(state.elapsed / maxf(duration, 0.001), 0.0, 1.0)
 			state.head = state.start.lerp(state.end, _ease_in_out(t))
 			state.tail = state.head
 			state.moving = t < 1.0
-		Motion.TRAIL:
+		Constants.CaretMotion.TRAIL:
 			# The head darts there quickly; the tail lags behind and the shape between them is drawn
 			# as one stretched caret.
 			state.elapsed += delta
-			var t: float = clampf(state.elapsed / maxf(duration * 0.6, 0.001), 0.0, 1.0)
+			var t: float = clampf(state.elapsed / maxf(duration * Constants.TRAIL_HEAD_DURATION_SCALE, 0.001), 0.0, 1.0)
 			state.head = state.start.lerp(state.end, _ease_out(t))
 			state.tail = state.tail.lerp(state.head, 1.0 - exp(-speed * delta))
 			if state.tail.distance_squared_to(state.head) < 0.25:
@@ -258,9 +278,9 @@ func _update_blink(delta: float, moving: bool) -> bool:
 		blink_alpha = 1.0
 	else:
 		blink_elapsed += delta
-		var interval: float = maxf(code_edit.caret_blink_interval, 0.05)
+		var interval: float = maxf(code_edit.caret_blink_interval, Constants.MIN_BLINK_INTERVAL)
 		var phase: float = fmod(blink_elapsed, interval * 2.0) / (interval * 2.0)
-		if blink_style == BlinkStyle.SOLID:
+		if blink_style == Constants.CaretBlink.SOLID:
 			blink_alpha = 1.0 if phase < 0.5 else 0.0
 		else:
 			# A cosine pushed past 0..1 and clamped: holds fully on, fades out, holds off, fades in.
@@ -279,7 +299,7 @@ func _update_scroll(delta: float) -> bool:
 			last_scroll_v = current
 			return false
 		scroll_elapsed += delta
-		var t: float = clampf(scroll_elapsed / SCROLL_DURATION, 0.0, 1.0)
+		var t: float = clampf(scroll_elapsed / Constants.CARET_SCROLL_SECONDS, 0.0, 1.0)
 		code_edit.scroll_vertical = lerpf(scroll_from, scroll_to, _ease_out(t))
 		scroll_written = code_edit.scroll_vertical
 		last_scroll_v = scroll_written
@@ -305,16 +325,18 @@ func _draw():
 	if stepped_aside or not is_instance_valid(code_edit) or not code_edit.has_focus() or blink_alpha <= 0.0:
 		return
 	var color: Color = Color(native_caret_color, native_caret_color.a * blink_alpha)
-	var caret_size: Vector2 = Vector2(maxf(1.0, code_edit.get_theme_constant(&"caret_width")), code_edit.get_line_height())
+	var min_width: float = Constants.CARET_MIN_WIDTH * EditorInterface.get_editor_scale()
+	var caret_size: Vector2 = Vector2(maxf(min_width, code_edit.get_theme_constant(&"caret_width")), code_edit.get_line_height())
 	var gutter_end: float = code_edit.get_total_gutter_width()
+	var text_end: float = _text_end()
 
 	for state: CaretState in carets:
 		if state.head.x < 0.0:
 			continue
 		var head: Vector2 = state.head - scroll_offset
 		var tail: Vector2 = state.tail - scroll_offset
-		# Scrolled in under the gutter.
-		if head.x < gutter_end:
+		# Scrolled in under the gutter, the minimap or the scrollbar.
+		if head.x < gutter_end or head.x > text_end:
 			continue
 		if head.distance_squared_to(tail) < 0.25:
 			draw_rect(Rect2(head, caret_size), color)
@@ -354,6 +376,16 @@ func _get_caret_position(cell: Vector2i) -> Vector2:
 		return _on_screen(Vector2(rect.position))
 	return _on_screen(Vector2(rect.position.x + rect.size.x, rect.position.y))
 
+# Right edge of the text area: the minimap and vertical scrollbar sit beyond it.
+func _text_end() -> float:
+	var right: float = code_edit.size.x
+	if code_edit.minimap_draw:
+		right -= code_edit.minimap_width
+	var scroll_bar: VScrollBar = code_edit.get_v_scroll_bar()
+	if scroll_bar.visible:
+		right -= scroll_bar.size.x
+	return right
+
 func _on_screen(view_position: Vector2) -> Vector2:
 	if view_position.x < 0.0 or view_position.x > code_edit.size.x:
 		return Vector2(-1, -1)
@@ -364,6 +396,18 @@ static func _ease_in_out(t: float) -> float:
 
 static func _ease_out(t: float) -> float:
 	return 1.0 - pow(1.0 - t, 3.0)
+
+# CSS "ease", cubic-bezier(0.25, 0.1, 0.25, 1), which is what VS Code's caret transition uses.
+static func _css_ease(t: float) -> float:
+	var low: float = 0.0
+	var high: float = 1.0
+	for i: int in 16:
+		var u: float = (low + high) * 0.5
+		if bezier_interpolate(0.0, 0.25, 0.25, 1.0, u) < t:
+			low = u
+		else:
+			high = u
+	return bezier_interpolate(0.0, 0.1, 1.0, 1.0, (low + high) * 0.5)
 
 func _restart_blink():
 	blink_elapsed = 0.0
@@ -378,4 +422,4 @@ func _hide_native_caret():
 		code_edit.add_theme_color_override(&"caret_color", Color(current, 0.0))
 
 func _show_native_caret():
-	code_edit.add_theme_color_override(&"caret_color", native_caret_color)
+	code_edit.remove_theme_color_override(&"caret_color")

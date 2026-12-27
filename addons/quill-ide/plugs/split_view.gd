@@ -16,29 +16,10 @@ extends RefCounted
 ## the TabContainer back exactly as it was.
 
 const ProjectFiles = preload("res://addons/quill-ide/plugs/project_files.gd")
-
-const SPLIT_NAME: StringName = &"QuillSplitView"
-const CONFIRM_NAME: StringName = &"QuillSplitCloseConfirm"
-const DISCARD_ACTION: StringName = &"discard"
+const Constants = preload("res://addons/quill-ide/plugs/constants.gd")
+const UiUtils = preload("res://addons/quill-ide/plugs/ui_utils.gd")
 
 enum PaneMode { NONE, MIRROR, EDIT }
-
-# Theme items copied from the main editor so the pane looks the same.
-const COPIED_COLORS: PackedStringArray = [
-	"background_color", "font_color", "font_selected_color", "font_placeholder_color",
-	"selection_color", "current_line_color", "caret_color", "word_highlighted_color",
-	"search_result_color", "search_result_border_color", "line_number_color", "code_folding_color",
-	"brace_mismatch_color", "bookmark_color", "line_length_guideline_color",
-]
-const COPIED_STYLEBOXES: PackedStringArray = ["normal", "focus"]
-const COPIED_PROPERTIES: Array[StringName] = [
-	&"gutters_draw_line_numbers", &"gutters_zero_pad_line_numbers", &"gutters_draw_fold_gutter",
-	&"line_folding", &"indent_size", &"indent_use_spaces", &"indent_automatic",
-	&"auto_brace_completion_enabled", &"auto_brace_completion_highlight_matching",
-	&"highlight_current_line", &"highlight_all_occurrences", &"draw_tabs", &"draw_spaces",
-	&"caret_blink", &"caret_blink_interval", &"scroll_smooth", &"wrap_mode", &"line_length_guidelines",
-	&"delimiter_comments", &"delimiter_strings",
-]
 
 var tab_container: TabContainer
 var split: HSplitContainer
@@ -64,9 +45,9 @@ func init(main_tab_container: TabContainer):
 	tab_container = main_tab_container
 	# A dead instance may have left the tabs wrapped in its split; unwrap them.
 	var parent: Node = tab_container.get_parent()
-	if parent and parent.name == SPLIT_NAME:
+	if parent and parent.name == Constants.SPLIT_NAME:
 		_unwrap(parent as HSplitContainer)
-	_free_named(EditorInterface.get_base_control(), CONFIRM_NAME)
+	UiUtils.free_named(EditorInterface.get_base_control(), Constants.SPLIT_CONFIRM_NAME)
 
 	var script_editor: ScriptEditor = EditorInterface.get_script_editor()
 	if not script_editor.editor_script_changed.is_connected(_on_main_script_changed):
@@ -90,7 +71,7 @@ func cleanup():
 	# No one to ask at shutdown: keep the edits by saving them.
 	close(true)
 	if is_instance_valid(confirm_dialog):
-		_free_node(confirm_dialog)
+		UiUtils.free_node(confirm_dialog)
 	confirm_dialog = null
 
 func is_open() -> bool:
@@ -107,7 +88,7 @@ func toggle():
 	open(script.resource_path)
 
 func open(script_path: String):
-	if script_path.contains("::"):
+	if script_path.contains(Constants.SUB_RESOURCE_MARKER):
 		ProjectFiles.toast("Split view works with script files; built-in scripts can't be opened on their own.")
 		return
 	if script_path.is_empty() or not ResourceLoader.exists(script_path) or not is_instance_valid(tab_container):
@@ -188,7 +169,7 @@ func _build_layout():
 	original_size_flags_horizontal = tab_container.size_flags_horizontal
 
 	split = HSplitContainer.new()
-	split.name = SPLIT_NAME
+	split.name = Constants.SPLIT_NAME
 	split.size_flags_horizontal = tab_container.size_flags_horizontal
 	split.size_flags_vertical = tab_container.size_flags_vertical
 	split.split_offset = remembered_split_offset
@@ -251,7 +232,7 @@ func _close_now():
 	mode = PaneMode.NONE
 	modified = false
 	# Hand the keyboard back to the main editor.
-	var main: CodeEdit = _current_main_code_edit()
+	var main: CodeEdit = UiUtils.current_code_edit()
 	if main:
 		main.grab_focus.call_deferred()
 
@@ -263,7 +244,7 @@ func _unwrap(old_split: HSplitContainer):
 		host.move_child(tab_container, index)
 		tab_container.size_flags_horizontal = original_size_flags_horizontal
 		_refresh_tab_bar_layout()
-	_free_node(old_split)
+	UiUtils.free_node(old_split)
 
 # After the tab container moves, its TabBar keeps the tab positions it worked out for the old
 # width; it only recomputes them when a tab's title or icon changes. (That's why saving, which
@@ -287,19 +268,19 @@ func _refresh_tab_bar_layout():
 
 # Copies look and editing behaviour from the main script editor.
 func _match_main_editor():
-	var main: CodeEdit = _current_main_code_edit()
+	var main: CodeEdit = UiUtils.current_code_edit()
 	if not main or not is_instance_valid(code_edit):
 		return
-	for property: StringName in COPIED_PROPERTIES:
+	for property: StringName in Constants.SPLIT_COPIED_PROPERTIES:
 		if property in main:
 			code_edit.set(property, main.get(property))
 
 	code_edit.add_theme_font_override(&"font", main.get_theme_font(&"font"))
 	code_edit.add_theme_font_size_override(&"font_size", main.get_theme_font_size(&"font_size"))
 	code_edit.add_theme_constant_override(&"line_spacing", main.get_theme_constant(&"line_spacing"))
-	for color_name: String in COPIED_COLORS:
+	for color_name: String in Constants.SPLIT_COPIED_COLORS:
 		code_edit.add_theme_color_override(color_name, main.get_theme_color(color_name))
-	for stylebox_name: String in COPIED_STYLEBOXES:
+	for stylebox_name: String in Constants.SPLIT_COPIED_STYLEBOXES:
 		code_edit.add_theme_stylebox_override(stylebox_name, main.get_theme_stylebox(stylebox_name))
 	# Mirror mode is read-only; keep it looking like normal code rather than greyed out.
 	code_edit.add_theme_color_override(&"font_readonly_color", main.get_theme_color(&"font_color"))
@@ -447,7 +428,7 @@ func _pick_script():
 # The pane shows the main editor's script and the main editor opens the pane's.
 func _swap():
 	var main_script: Script = EditorInterface.get_script_editor().get_current_script()
-	if not main_script or main_script.resource_path.contains("::") or path.is_empty():
+	if not main_script or main_script.resource_path.contains(Constants.SUB_RESOURCE_MARKER) or path.is_empty():
 		return
 	var pane_path: String = path
 	if modified and not save():
@@ -458,10 +439,10 @@ func _swap():
 func _ask_before_closing():
 	if not is_instance_valid(confirm_dialog):
 		confirm_dialog = ConfirmationDialog.new()
-		confirm_dialog.name = CONFIRM_NAME
+		confirm_dialog.name = Constants.SPLIT_CONFIRM_NAME
 		confirm_dialog.title = "Close Split View"
 		confirm_dialog.ok_button_text = "Save"
-		confirm_dialog.add_button("Don't Save", true, DISCARD_ACTION)
+		confirm_dialog.add_button("Don't Save", true, Constants.SPLIT_DISCARD_ACTION)
 		confirm_dialog.confirmed.connect(_on_close_confirmed)
 		confirm_dialog.custom_action.connect(_on_close_custom_action)
 		EditorInterface.get_base_control().add_child(confirm_dialog)
@@ -473,41 +454,20 @@ func _on_close_confirmed():
 		_close_now()
 
 func _on_close_custom_action(action: StringName):
-	if action == DISCARD_ACTION:
+	if action == Constants.SPLIT_DISCARD_ACTION:
 		confirm_dialog.hide()
 		modified = false
 		_close_now()
 #endregion
 
-func _current_main_code_edit() -> CodeEdit:
-	var editor_base: ScriptEditorBase = EditorInterface.get_script_editor().get_current_editor()
-	if editor_base and editor_base.get_base_editor() is CodeEdit:
-		return editor_base.get_base_editor()
-	return null
-
 # The main editor's CodeEdit for this script, if it's open in a tab. Pairs the open scripts with
 # the open editors the same way the tabs do (text files have editors but aren't scripts).
 func _find_main_code_edit(script_path: String) -> CodeEdit:
-	var script_editor: ScriptEditor = EditorInterface.get_script_editor()
-	var scripts: Array[Script] = script_editor.get_open_scripts()
-	var editors: Array[ScriptEditorBase] = []
-	for editor: ScriptEditorBase in script_editor.get_open_script_editors():
-		if editor.get_class() != &"TextEditor":
-			editors.append(editor)
+	var scripts: Array[Script] = EditorInterface.get_script_editor().get_open_scripts()
+	var editors: Array[ScriptEditorBase] = UiUtils.open_script_editors()
 	if editors.size() != scripts.size():
 		return null
 	for i: int in scripts.size():
 		if scripts[i].resource_path == script_path and editors[i].get_base_editor() is CodeEdit:
 			return editors[i].get_base_editor()
 	return null
-
-static func _free_node(node: Node):
-	if node.get_parent():
-		node.get_parent().remove_child(node)
-	if not node.is_queued_for_deletion():
-		node.queue_free()
-
-static func _free_named(parent: Node, node_name: StringName):
-	var stale: Node = parent.get_node_or_null(NodePath(node_name))
-	if stale:
-		_free_node(stale)

@@ -5,35 +5,18 @@ const SymbolParser = preload("res://addons/quill-ide/plugs/symbol_parser.gd")
 const ProjectFiles = preload("res://addons/quill-ide/plugs/project_files.gd")
 const MemberSorter = preload("res://addons/quill-ide/plugs/member_sorter.gd")
 const TodoPanel = preload("res://addons/quill-ide/plugs/todo_panel.gd")
+const Constants = preload("res://addons/quill-ide/plugs/constants.gd")
+const UiUtils = preload("res://addons/quill-ide/plugs/ui_utils.gd")
 
 ## From the right-click menu; the plugin owns the popup that shows the results.
 signal find_usages_requested(symbol_name: String, kind: StringName, script_path: String)
 
 enum MenuId { BOOKMARK, FIND_USAGES, GETTER_SETTER, EXPORT_GROUP, DOC_COMMENT, SORT_MEMBERS }
 
+enum BookmarkMenuId { REMOVE, RENAME, MOVE_UP, MOVE_DOWN }
+
 # Metadata type of the "-> Node.method()" rows under a signal.
 const CONNECTION_TYPE: StringName = &"connection"
-
-const UNDERSCORE: StringName = &"_"
-const INLINE: StringName = &"@"
-const GETTER: StringName = &"get"
-const SETTER: StringName = &"set"
-
-const ENGINE_FUNCS: StringName = &"Engine Callbacks"
-const FUNCS: StringName = &"Functions"
-const SIGNALS: StringName = &"Signals"
-const EXPORTED: StringName = &"Exported Properties"
-const PROPERTIES: StringName = &"Properties"
-const CLASSES: StringName = &"Classes"
-const CONSTANTS: StringName = &"Constants"
-const BOOKMARKS: StringName = &"Bookmarks"
-const MAX_BOOKMARKS_HEIGHT: int = 150
-const DEFAULT_OUTLINE_WIDTH: int = 250
-
-# Every node we add is named with this prefix so leftovers from a dead instance can be found.
-const STALE_NODE_PREFIX: String = "Quill"
-const OUTLINE_TREE_NAME: StringName = &"QuillOutlineTree"
-const NATIVE_OUTLINE_META: StringName = &"_quill_native_outline"
 
 var outline_container: Control
 var outline_parent: Control
@@ -81,7 +64,7 @@ func init(settings_mgr: QuillSettingsManager, icon_mgr: IconManager) -> bool:
 	icon_manager = icon_mgr
 
 	var script_editor: ScriptEditor = EditorInterface.get_script_editor()
-	split_container = find_or_null(script_editor.find_children("*", "HSplitContainer", true, false))
+	split_container = UiUtils.find_or_null(script_editor.find_children("*", "HSplitContainer", true, false))
 	if not split_container:
 		return false
 	# The column with the lists in it. Usually child 0, but a stale instance may have left it on the right.
@@ -101,8 +84,8 @@ func init(settings_mgr: QuillSettingsManager, icon_mgr: IconManager) -> bool:
 	var found_sort: Button = null
 	if found_outline:
 		var overview_panel: Node = found_outline.get_parent()
-		found_filter = find_or_null(overview_panel.find_children("*", "LineEdit", true, false))
-		found_sort = find_or_null(overview_panel.find_children("*", "Button", true, false))
+		found_filter = UiUtils.find_or_null(overview_panel.find_children("*", "LineEdit", true, false))
+		found_sort = UiUtils.find_or_null(overview_panel.find_children("*", "Button", true, false))
 	if not found_outline or not found_filter or not found_sort:
 		outline_container = null
 		split_container = null
@@ -120,7 +103,7 @@ func init(settings_mgr: QuillSettingsManager, icon_mgr: IconManager) -> bool:
 		editor_size_flags = editor_container.size_flags_horizontal
 	# With the outline on the left, Godot's split offset is the panel width.
 	if outline_width <= 0:
-		outline_width = split_container.split_offset if split_container.split_offset > 0 else roundi(DEFAULT_OUTLINE_WIDTH * EditorInterface.get_editor_scale())
+		outline_width = split_container.split_offset if split_container.split_offset > 0 else roundi(Constants.DEFAULT_OUTLINE_WIDTH * EditorInterface.get_editor_scale())
 	if not split_container.dragged.is_connected(_on_split_dragged):
 		split_container.dragged.connect(_on_split_dragged)
 
@@ -133,10 +116,10 @@ func init(settings_mgr: QuillSettingsManager, icon_mgr: IconManager) -> bool:
 	outline_parent.remove_child(old_outline)
 	# Remember the detached native outline on its parent, so a later instance can put it back
 	# even if this one dies without running cleanup().
-	outline_parent.set_meta(NATIVE_OUTLINE_META, old_outline)
+	outline_parent.set_meta(Constants.NATIVE_OUTLINE_META, old_outline)
 
 	outline_tree = Tree.new()
-	outline_tree.name = OUTLINE_TREE_NAME
+	outline_tree.name = Constants.OUTLINE_TREE_NAME
 	outline_tree.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
 	outline_tree.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	outline_tree.hide_root = true
@@ -177,23 +160,15 @@ func init(settings_mgr: QuillSettingsManager, icon_mgr: IconManager) -> bool:
 # Removes anything a previous instance left in the outline column and puts back the native
 # outline it had taken out.
 func _recover_from_stale_instance():
-	for node: Node in outline_container.find_children(STALE_NODE_PREFIX + "*", "", true, false):
+	for node: Node in outline_container.find_children(Constants.NODE_PREFIX + "*", "", true, false):
 		var parent: Node = node.get_parent()
-		if node.name == OUTLINE_TREE_NAME and parent.has_meta(NATIVE_OUTLINE_META):
-			var native: Variant = parent.get_meta(NATIVE_OUTLINE_META)
+		if node.name == Constants.OUTLINE_TREE_NAME and parent.has_meta(Constants.NATIVE_OUTLINE_META):
+			var native: Variant = parent.get_meta(Constants.NATIVE_OUTLINE_META)
 			if is_instance_valid(native) and native.get_parent() == null:
 				parent.add_child(native)
 				parent.move_child(native, node.get_index())
-			parent.remove_meta(NATIVE_OUTLINE_META)
-		_free_node(node)
-
-static func _free_node(node: Node):
-	if not is_instance_valid(node):
-		return
-	if node.get_parent():
-		node.get_parent().remove_child(node)
-	if not node.is_queued_for_deletion():
-		node.queue_free()
+			parent.remove_meta(Constants.NATIVE_OUTLINE_META)
+		UiUtils.free_node(node)
 
 # Safe to call more than once, or after a failed init.
 func cleanup():
@@ -232,13 +207,13 @@ func cleanup():
 		if outline_tree.get_parent():
 			outline_tree.get_parent().remove_child(outline_tree)
 		outline_tree.free()
-	if is_instance_valid(outline_parent) and outline_parent.has_meta(NATIVE_OUTLINE_META):
-		outline_parent.remove_meta(NATIVE_OUTLINE_META)
+	if is_instance_valid(outline_parent) and outline_parent.has_meta(Constants.NATIVE_OUTLINE_META):
+		outline_parent.remove_meta(Constants.NATIVE_OUTLINE_META)
 
-	_free_node(bookmarks_container)
-	_free_node(collapse_button_container)
-	_free_node(scroll_button_container)
-	_free_node(todo_container)
+	UiUtils.free_node(bookmarks_container)
+	UiUtils.free_node(collapse_button_container)
+	UiUtils.free_node(scroll_button_container)
+	UiUtils.free_node(todo_container)
 
 	outline_tree = null
 	outline_root = null
@@ -274,12 +249,9 @@ func _on_editor_settings_changed():
 	if not settings_manager:
 		return
 	var old_position: bool = settings_manager.is_outline_right
-	var old_hidden: bool = settings_manager.is_outline_hidden
 	settings_manager.sync_settings_all()
 	if settings_manager.is_outline_right != old_position:
 		update_outline_position()
-	if settings_manager.is_outline_hidden != old_hidden:
-		_update_outline_ui_visibility()
 	_update_outline_ui_visibility()
 	update_outline_cache()
 	update_outline()
@@ -346,7 +318,7 @@ func update_outline_cache():
 
 	update_keywords(script)
 
-	if script.get_path().contains("::GDScript"):
+	if script.get_path().contains(Constants.BUILT_IN_SCRIPT):
 		script = script.duplicate()
 
 	outline_cache = OutlineCache.new()
@@ -365,15 +337,15 @@ func for_each_script_member(script: Script, consumer: Callable):
 		if keywords.has(func_name):
 			consumer.call(outline_cache.engine_funcs, func_name)
 		else:
-			if hide_private and func_name.begins_with(UNDERSCORE):
+			if hide_private and func_name.begins_with(Constants.PRIVATE_PREFIX):
 				continue
-			if func_name.begins_with(INLINE):
+			if func_name.begins_with(Constants.INLINE_FUNC_PREFIX):
 				continue
 			consumer.call(outline_cache.funcs, func_name)
 
 	for dict in script.get_script_property_list():
 		var property_name: String = dict[&"name"]
-		if hide_private and property_name.begins_with(UNDERSCORE):
+		if hide_private and property_name.begins_with(Constants.PRIVATE_PREFIX):
 			continue
 
 		var usage: int = dict[&"usage"]
@@ -386,7 +358,7 @@ func for_each_script_member(script: Script, consumer: Callable):
 
 	for dict in script.get_property_list():
 		var property_name: String = dict[&"name"]
-		if hide_private and property_name.begins_with(UNDERSCORE):
+		if hide_private and property_name.begins_with(Constants.PRIVATE_PREFIX):
 			continue
 
 		var usage: int = dict[&"usage"]
@@ -398,7 +370,7 @@ func for_each_script_member(script: Script, consumer: Callable):
 		consumer.call(outline_cache.signals, signal_name)
 
 	for name_key in script.get_script_constant_map().keys():
-		if hide_private and name_key.begins_with(UNDERSCORE):
+		if hide_private and name_key.begins_with(Constants.PRIVATE_PREFIX):
 			continue
 		var obj: Variant = script.get_script_constant_map()[name_key]
 		# Inner classes show up as constants holding a GDScript with no source of their own.
@@ -425,13 +397,13 @@ func update_outline():
 	var scene_connections: Dictionary = _get_scene_connections()
 
 	var categories_data = [
-		{&"name": ENGINE_FUNCS, &"items": outline_cache.engine_funcs, &"icon": icon_manager.engine_func_icon, &"type": &"func", &"enabled": settings_manager.show_engine_funcs},
-		{&"name": FUNCS, &"items": outline_cache.funcs, &"icon": icon_manager.func_icon, &"type": &"func", &"use_func_icons": true, &"enabled": settings_manager.show_funcs},
-		{&"name": SIGNALS, &"items": outline_cache.signals, &"icon": icon_manager.signal_icon, &"type": &"signal", &"enabled": settings_manager.show_signals},
-		{&"name": EXPORTED, &"items": outline_cache.exports, &"icon": icon_manager.export_icon, &"type": &"var", &"modifier": &"@export", &"enabled": settings_manager.show_exported},
-		{&"name": PROPERTIES, &"items": outline_cache.properties, &"icon": icon_manager.property_icon, &"type": &"var", &"enabled": settings_manager.show_properties},
-		{&"name": CLASSES, &"items": outline_cache.classes, &"icon": icon_manager.class_icon, &"type": &"class", &"enabled": settings_manager.show_classes},
-		{&"name": CONSTANTS, &"items": outline_cache.constants, &"icon": icon_manager.constant_icon, &"type": &"const", &"modifier": &"enum", &"enabled": settings_manager.show_constants}
+		{&"name": Constants.CATEGORY_ENGINE_FUNCS, &"items": outline_cache.engine_funcs, &"icon": icon_manager.engine_func_icon, &"type": &"func", &"enabled": settings_manager.show_engine_funcs},
+		{&"name": Constants.CATEGORY_FUNCS, &"items": outline_cache.funcs, &"icon": icon_manager.func_icon, &"type": &"func", &"use_func_icons": true, &"enabled": settings_manager.show_funcs},
+		{&"name": Constants.CATEGORY_SIGNALS, &"items": outline_cache.signals, &"icon": icon_manager.signal_icon, &"type": &"signal", &"enabled": settings_manager.show_signals},
+		{&"name": Constants.CATEGORY_EXPORTED, &"items": outline_cache.exports, &"icon": icon_manager.export_icon, &"type": &"var", &"modifier": &"@export", &"enabled": settings_manager.show_exported},
+		{&"name": Constants.CATEGORY_PROPERTIES, &"items": outline_cache.properties, &"icon": icon_manager.property_icon, &"type": &"var", &"enabled": settings_manager.show_properties},
+		{&"name": Constants.CATEGORY_CLASSES, &"items": outline_cache.classes, &"icon": icon_manager.class_icon, &"type": &"class", &"enabled": settings_manager.show_classes},
+		{&"name": Constants.CATEGORY_CONSTANTS, &"items": outline_cache.constants, &"icon": icon_manager.constant_icon, &"type": &"const", &"modifier": &"enum", &"enabled": settings_manager.show_constants}
 	]
 
 	categories_data.sort_custom(func(a, b): return get_category_order(a[&"name"]) < get_category_order(b[&"name"]))
@@ -525,7 +497,7 @@ func _add_connection_items(signal_item: TreeItem, connections: Array):
 		var child: TreeItem = outline_tree.create_item(signal_item)
 		child.set_text(0, text)
 		child.set_icon(0, slot_icon)
-		child.set_custom_color(0, Color(1, 1, 1, 0.65))
+		child.set_custom_color(0, Constants.CONNECTION_TEXT_COLOR)
 		child.set_tooltip_text(0, "Connected in the open scene. Click to go to the method.")
 		child.set_metadata(0, { &"type": CONNECTION_TYPE, &"target": connection[&"target"], &"method": connection[&"method"] })
 
@@ -568,7 +540,7 @@ func _apply_followed_symbol(scroll: bool):
 			# Collapsed category, so mark the category instead.
 			highlighted_item = category_item if category_item.collapsed else item
 			var color: Color = icon_manager.get_editor_accent_color()
-			color.a = 0.25
+			color.a = Constants.FOLLOW_HIGHLIGHT_ALPHA
 			highlighted_item.set_custom_bg_color(0, color)
 			if scroll:
 				outline_tree.scroll_to_item(highlighted_item)
@@ -577,7 +549,7 @@ func _apply_followed_symbol(scroll: bool):
 
 func get_category_order(category_name: StringName) -> int:
 	var index = settings_manager.outline_order.find(category_name)
-	return index if index != -1 else 999
+	return index if index != -1 else Constants.UNLISTED_RANK
 
 func get_category_collapsed_state(category_name: StringName) -> bool:
 	return settings_manager.collapsed_categories.has(category_name)
@@ -732,10 +704,7 @@ func _on_context_menu_id_pressed(id: int):
 # These edit the open CodeEdit (not the file), each as a single undo step.
 
 func _get_code_edit() -> CodeEdit:
-	var editor_base: ScriptEditorBase = EditorInterface.get_script_editor().get_current_editor()
-	if editor_base and editor_base.get_base_editor() is CodeEdit:
-		return editor_base.get_base_editor()
-	return null
+	return UiUtils.current_code_edit()
 
 # Finds a top-level member in the live editor text. Empty if it isn't there (e.g. inherited).
 func _find_member(code_edit: CodeEdit, name: String) -> Dictionary:
@@ -871,7 +840,7 @@ static func _parse_params(code_edit: CodeEdit, line_index: int) -> PackedStringA
 		return PackedStringArray()
 	# Only pull in following lines while the list is still open.
 	var next_line: int = line_index + 1
-	while text.count("(") > text.count(")") and next_line < mini(line_index + 30, code_edit.get_line_count()):
+	while text.count("(") > text.count(")") and next_line < mini(line_index + Constants.PARAM_SCAN_LINES, code_edit.get_line_count()):
 		text += " " + _split_comment(code_edit.get_line(next_line))[0]
 		next_line += 1
 
@@ -946,15 +915,15 @@ func _show_bookmarks_context_menu(item: TreeItem, at_position: Vector2):
 	var metadata: Dictionary = item.get_metadata(0)
 	var item_icon: Texture2D = item.get_icon(0)
 	bookmarks_context_menu.set_meta(&"target_item", item)
-	bookmarks_context_menu.add_icon_item(item_icon, "Remove Bookmark", 0)
-	bookmarks_context_menu.add_item("Rename...", 1)
+	bookmarks_context_menu.add_icon_item(item_icon, "Remove Bookmark", BookmarkMenuId.REMOVE)
+	bookmarks_context_menu.add_item("Rename...", BookmarkMenuId.RENAME)
 	bookmarks_context_menu.add_separator()
-	bookmarks_context_menu.add_item("Move Up", 2)
-	bookmarks_context_menu.add_item("Move Down", 3)
+	bookmarks_context_menu.add_item("Move Up", BookmarkMenuId.MOVE_UP)
+	bookmarks_context_menu.add_item("Move Down", BookmarkMenuId.MOVE_DOWN)
 
 	var index: int = settings_manager.find_bookmark(metadata[&"script_path"], metadata[&"bookmark_name"])
-	bookmarks_context_menu.set_item_disabled(bookmarks_context_menu.get_item_index(2), index <= 0)
-	bookmarks_context_menu.set_item_disabled(bookmarks_context_menu.get_item_index(3), index == -1 or index >= settings_manager.bookmarks.size() - 1)
+	bookmarks_context_menu.set_item_disabled(bookmarks_context_menu.get_item_index(BookmarkMenuId.MOVE_UP), index <= 0)
+	bookmarks_context_menu.set_item_disabled(bookmarks_context_menu.get_item_index(BookmarkMenuId.MOVE_DOWN), index == -1 or index >= settings_manager.bookmarks.size() - 1)
 
 	bookmarks_context_menu.position = Vector2i(bookmarks_tree.get_screen_position()) + Vector2i(at_position)
 	bookmarks_context_menu.popup()
@@ -971,12 +940,12 @@ func _on_bookmarks_context_menu_id_pressed(id: int):
 	var bookmark_name: String = metadata[&"bookmark_name"]
 
 	match id:
-		0: settings_manager.remove_bookmark(script_path, bookmark_name)
-		1:
+		BookmarkMenuId.REMOVE: settings_manager.remove_bookmark(script_path, bookmark_name)
+		BookmarkMenuId.RENAME:
 			_show_bookmark_rename_dialog(metadata)
 			return
-		2: settings_manager.move_bookmark(script_path, bookmark_name, -1)
-		3: settings_manager.move_bookmark(script_path, bookmark_name, 1)
+		BookmarkMenuId.MOVE_UP: settings_manager.move_bookmark(script_path, bookmark_name, -1)
+		BookmarkMenuId.MOVE_DOWN: settings_manager.move_bookmark(script_path, bookmark_name, 1)
 	_update_bookmarks_ui()
 
 func _show_bookmark_rename_dialog(metadata: Dictionary):
@@ -984,7 +953,7 @@ func _show_bookmark_rename_dialog(metadata: Dictionary):
 	var index: int = settings_manager.find_bookmark(metadata[&"script_path"], metadata[&"bookmark_name"])
 	bookmark_rename_txt.text = settings_manager.bookmarks[index].get(&"label", "") if index != -1 else ""
 	bookmark_rename_txt.placeholder_text = metadata[&"bookmark_name"]
-	bookmark_rename_dialog.popup_centered(Vector2i(Vector2(320, 0) * EditorInterface.get_editor_scale()))
+	bookmark_rename_dialog.popup_centered(Vector2i(Constants.TEXT_DIALOG_SIZE * EditorInterface.get_editor_scale()))
 	bookmark_rename_txt.select_all()
 	bookmark_rename_txt.grab_focus.call_deferred()
 
@@ -1051,40 +1020,22 @@ func _navigate_to_bookmark_deferred(metadata: Dictionary) -> void:
 
 func _add_bookmarks_section():
 	bookmarks_container = VBoxContainer.new()
-	bookmarks_container.name = &"QuillBookmarks"
+	bookmarks_container.name = Constants.BOOKMARKS_NAME
 	bookmarks_container.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	bookmarks_container.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
-	bookmarks_container.custom_minimum_size.y = 24
+	bookmarks_container.custom_minimum_size.y = Constants.SECTION_HEADER_HEIGHT
 
 	var header: HBoxContainer = HBoxContainer.new()
 	header.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	header.custom_minimum_size.y = 24
+	header.custom_minimum_size.y = Constants.SECTION_HEADER_HEIGHT
 
-	var editor_settings: EditorSettings = EditorInterface.get_editor_settings()
-	var base_color: Color = editor_settings.get_setting("interface/theme/base_color")
-
-	var header_normal: StyleBoxFlat = StyleBoxFlat.new()
-	header_normal.bg_color = base_color.darkened(0.2)
-	header_normal.corner_radius_top_left = 8
-	header_normal.corner_radius_top_right = 8
-	header_normal.corner_radius_bottom_right = 8
-	header_normal.corner_radius_bottom_left = 8
-	header_normal.expand_margin_top = -2
-	header_normal.expand_margin_bottom = -2
-	header_normal.expand_margin_left = -2
-	header_normal.expand_margin_right = -2
-
-	var header_hover: StyleBoxFlat = header_normal.duplicate()
-	header_hover.bg_color = base_color.lightened(0.1)
-
-	var header_focus: StyleBoxFlat = header_normal.duplicate()
-	header_focus.bg_color = base_color.darkened(0.3)
+	var styles: Dictionary = _button_styles(Constants.HEADER_CORNER_RADIUS, Constants.HEADER_EXPAND_MARGIN)
 
 	var bookmarks_label: Label = Label.new()
-	bookmarks_label.text = BOOKMARKS + " (0)"
+	bookmarks_label.text = Constants.CATEGORY_BOOKMARKS + " (0)"
 	bookmarks_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	bookmarks_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	bookmarks_label.add_theme_font_size_override("font_size", 12)
+	bookmarks_label.add_theme_font_size_override("font_size", Constants.SECTION_FONT_SIZE)
 	header.add_child(bookmarks_label)
 
 	var remove_all_btn: Button = Button.new()
@@ -1093,10 +1044,8 @@ func _add_bookmarks_section():
 	remove_all_btn.size_flags_horizontal = Control.SIZE_SHRINK_END
 	bookmarks_remove_all_btn = remove_all_btn
 	remove_all_btn.pressed.connect(_remove_all_bookmarks)
-	remove_all_btn.custom_minimum_size.x = 80
-	remove_all_btn.add_theme_stylebox_override("hover", header_hover)
-	remove_all_btn.add_theme_stylebox_override("normal", header_normal)
-	remove_all_btn.add_theme_stylebox_override("pressed", header_focus)
+	remove_all_btn.custom_minimum_size.x = Constants.TEXT_BUTTON_WIDTH
+	_apply_button_styles(remove_all_btn, styles)
 	header.add_child(remove_all_btn)
 
 	bookmarks_container.add_child(header)
@@ -1142,20 +1091,27 @@ func _add_bookmarks_section():
 
 	_update_bookmarks_ui()
 
-func _add_todo_section():
-	var editor_settings: EditorSettings = EditorInterface.get_editor_settings()
-	var base_color: Color = editor_settings.get_setting("interface/theme/base_color")
+# The rounded button look, shaded from the editor's base colour.
+func _button_styles(corner_radius: int, expand_margin: int) -> Dictionary:
+	var base_color: Color = EditorInterface.get_editor_settings().get_setting(Constants.GODOT_BASE_COLOR)
 	var normal: StyleBoxFlat = StyleBoxFlat.new()
-	normal.bg_color = base_color.darkened(0.2)
-	normal.set_corner_radius_all(8)
-	normal.set_expand_margin_all(-2)
+	normal.bg_color = base_color.darkened(Constants.BUTTON_DARKEN)
+	normal.set_corner_radius_all(corner_radius)
+	normal.set_expand_margin_all(expand_margin)
 	var hover: StyleBoxFlat = normal.duplicate()
-	hover.bg_color = base_color.lightened(0.1)
+	hover.bg_color = base_color.lightened(Constants.BUTTON_HOVER_LIGHTEN)
 	var pressed: StyleBoxFlat = normal.duplicate()
-	pressed.bg_color = base_color.darkened(0.3)
+	pressed.bg_color = base_color.darkened(Constants.BUTTON_PRESSED_DARKEN)
+	return { &"normal": normal, &"hover": hover, &"pressed": pressed }
 
+func _apply_button_styles(button: Button, styles: Dictionary) -> void:
+	for state: StringName in styles:
+		button.add_theme_stylebox_override(state, styles[state])
+
+func _add_todo_section():
+	var styles: Dictionary = _button_styles(Constants.HEADER_CORNER_RADIUS, Constants.HEADER_EXPAND_MARGIN)
 	todo_container = TodoPanel.new()
-	todo_container.init(settings_manager, normal, hover, pressed)
+	todo_container.init(settings_manager, styles[&"normal"], styles[&"hover"], styles[&"pressed"])
 	outline_parent.add_child(todo_container)
 
 func _update_bookmarks_ui():
@@ -1172,17 +1128,17 @@ func _update_bookmarks_ui():
 	if header:
 		var label: Label = header.get_child(0)
 		if label:
-			label.text = BOOKMARKS + " (" + str(count) + ")"
+			label.text = Constants.CATEGORY_BOOKMARKS + " (" + str(count) + ")"
 
 	if count == 0:
 		bookmarks_tree.visible = false
-		bookmarks_container.custom_minimum_size.y = 24
+		bookmarks_container.custom_minimum_size.y = Constants.SECTION_HEADER_HEIGHT
 		bookmarks_remove_all_btn.visible = false
 		return
 
 	bookmarks_tree.visible = true
 	bookmarks_remove_all_btn.visible = true
-	bookmarks_container.custom_minimum_size.y = MAX_BOOKMARKS_HEIGHT
+	bookmarks_container.custom_minimum_size.y = Constants.BOOKMARKS_MAX_HEIGHT
 
 	for bookmark in bookmarks_data:
 		var script_filename: String = bookmark[&"script_path"].get_file()
@@ -1196,10 +1152,9 @@ func _update_bookmarks_ui():
 		var item_type: StringName = bookmark.get(&"type", &"func")
 		var item_name: String = bookmark[&"name"]
 		var modifier: StringName = bookmark.get(&"modifier", &"")
-		if item_type == &"func" and item_name.begins_with("get"):
-			bm_item.set_icon(0, icon_manager.func_get_icon)
-		elif item_type == &"func" and item_name.begins_with("set"):
-			bm_item.set_icon(0, icon_manager.func_set_icon)
+		var is_accessor: bool = item_name.begins_with(Constants.GETTER_PREFIX) or item_name.begins_with(Constants.SETTER_PREFIX)
+		if item_type == &"func" and is_accessor:
+			bm_item.set_icon(0, icon_manager.get_func_icon(item_name))
 		elif item_type == &"func" and keywords.has(item_name):
 			bm_item.set_icon(0, icon_manager.engine_func_icon)
 		else:
@@ -1338,112 +1293,55 @@ func _add_collapse_buttons():
 		collapse_button_container.free()
 
 	collapse_button_container = HBoxContainer.new()
-	collapse_button_container.name = &"QuillOutlineCollapse"
+	collapse_button_container.name = Constants.COLLAPSE_BAR_NAME
 	collapse_button_container.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	collapse_button_container.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
-	collapse_button_container.custom_minimum_size.y = 28
+	collapse_button_container.custom_minimum_size.y = Constants.COLLAPSE_BAR_HEIGHT
 
-	var editor_settings: EditorSettings = EditorInterface.get_editor_settings()
-	var base_color: Color = editor_settings.get_setting("interface/theme/base_color")
-
-	var normal: StyleBoxFlat = StyleBoxFlat.new()
-	normal.bg_color = base_color.darkened(0.2)
-	normal.corner_radius_top_left = 8
-	normal.corner_radius_top_right = 8
-	normal.corner_radius_bottom_right = 8
-	normal.corner_radius_bottom_left = 8
-	normal.expand_margin_top = -2
-	normal.expand_margin_bottom = -2
-	normal.expand_margin_left = -2
-	normal.expand_margin_right = -2
-
-	var hover: StyleBoxFlat = normal.duplicate()
-	hover.bg_color = base_color.lightened(0.1)
-
-	var focus: StyleBoxFlat = normal.duplicate()
-	focus.bg_color = base_color.darkened(0.3)
-
-	var collapse_all_btn: Button = Button.new()
-	collapse_all_btn.text = "Collapse"
-	collapse_all_btn.tooltip_text = "Collapse all outline categories"
-	collapse_all_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	collapse_all_btn.pressed.connect(_collapse_all)
-	collapse_all_btn.custom_minimum_size.x = 80
-	collapse_all_btn.add_theme_stylebox_override("hover", hover)
-	collapse_all_btn.add_theme_stylebox_override("normal", normal)
-	collapse_all_btn.add_theme_stylebox_override("pressed", focus)
-	collapse_button_container.add_child(collapse_all_btn)
-
-	var expand_all_btn: Button = Button.new()
-	expand_all_btn.text = "Expand"
-	expand_all_btn.tooltip_text = "Expand all outline categories"
-	expand_all_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	expand_all_btn.pressed.connect(_expand_all)
-	expand_all_btn.custom_minimum_size.x = 80
-	expand_all_btn.add_theme_stylebox_override("hover", hover)
-	expand_all_btn.add_theme_stylebox_override("normal", normal)
-	expand_all_btn.add_theme_stylebox_override("pressed", focus)
-	collapse_button_container.add_child(expand_all_btn)
+	var styles: Dictionary = _button_styles(Constants.HEADER_CORNER_RADIUS, Constants.HEADER_EXPAND_MARGIN)
+	_add_collapse_button("Collapse", "Collapse all outline categories", _collapse_all, styles)
+	_add_collapse_button("Expand", "Expand all outline categories", _expand_all, styles)
 
 	outline_parent.add_child(collapse_button_container)
 	outline_parent.move_child(collapse_button_container, 0)
+
+func _add_collapse_button(text: String, tooltip: String, action: Callable, styles: Dictionary) -> void:
+	var button: Button = Button.new()
+	button.text = text
+	button.tooltip_text = tooltip
+	button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	button.pressed.connect(action)
+	button.custom_minimum_size.x = Constants.TEXT_BUTTON_WIDTH
+	_apply_button_styles(button, styles)
+	collapse_button_container.add_child(button)
 
 func _add_scroll_buttons():
 	if scroll_button_container:
 		scroll_button_container.free()
 
 	scroll_button_container = HBoxContainer.new()
-	scroll_button_container.name = &"QuillOutlineScroll"
+	scroll_button_container.name = Constants.SCROLL_BAR_NAME
 	scroll_button_container.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	scroll_button_container.size_flags_vertical = Control.SIZE_FILL
-	scroll_button_container.custom_minimum_size.y = 60
+	scroll_button_container.custom_minimum_size.y = Constants.SCROLL_BAR_HEIGHT
 
-	var editor_settings: EditorSettings = EditorInterface.get_editor_settings()
-	var base_color: Color = editor_settings.get_setting("interface/theme/base_color")
-
-	var normal: StyleBoxFlat = StyleBoxFlat.new()
-	normal.bg_color = base_color.darkened(0.2)
-	normal.corner_radius_top_left = 12
-	normal.corner_radius_top_right = 12
-	normal.corner_radius_bottom_right = 12
-	normal.corner_radius_bottom_left = 12
-	normal.expand_margin_bottom = -3
-	normal.expand_margin_top = -3
-	normal.expand_margin_left = -3
-	normal.expand_margin_right = -3
-
-	var hover: StyleBoxFlat = normal.duplicate()
-	hover.bg_color = base_color.lightened(0.1)
-
-	var focus: StyleBoxFlat = normal.duplicate()
-	focus.bg_color = base_color.darkened(0.3)
-
-	var scroll_top_btn: Button = Button.new()
-	scroll_top_btn.icon = icon_manager.scroll_top
-	scroll_top_btn.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	scroll_top_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	scroll_top_btn.pressed.connect(_scroll_to_top)
-	scroll_top_btn.custom_minimum_size.x = 60
-	scroll_top_btn.add_theme_stylebox_override("hover", hover)
-	scroll_top_btn.add_theme_stylebox_override("normal", normal)
-	scroll_top_btn.add_theme_stylebox_override("pressed", focus)
-	scroll_top_btn.tooltip_text = "Scroll to Top"
-	scroll_button_container.add_child(scroll_top_btn)
-
-	var scroll_bottom_btn: Button = Button.new()
-	scroll_bottom_btn.icon = icon_manager.scroll_bottom
-	scroll_bottom_btn.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	scroll_bottom_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	scroll_bottom_btn.pressed.connect(_scroll_to_bottom)
-	scroll_bottom_btn.custom_minimum_size.x = 60
-	scroll_bottom_btn.add_theme_stylebox_override("hover", hover)
-	scroll_bottom_btn.add_theme_stylebox_override("normal", normal)
-	scroll_bottom_btn.add_theme_stylebox_override("pressed", focus)
-	scroll_bottom_btn.tooltip_text = "Scroll to Bottom"
-	scroll_button_container.add_child(scroll_bottom_btn)
+	var styles: Dictionary = _button_styles(Constants.SCROLL_CORNER_RADIUS, Constants.SCROLL_EXPAND_MARGIN)
+	_add_scroll_button(icon_manager.scroll_top, "Scroll to Top", _scroll_to_top, styles)
+	_add_scroll_button(icon_manager.scroll_bottom, "Scroll to Bottom", _scroll_to_bottom, styles)
 
 	outline_parent.add_child(scroll_button_container)
 	outline_parent.move_child(scroll_button_container, outline_parent.get_child_count())
+
+func _add_scroll_button(icon: Texture2D, tooltip: String, action: Callable, styles: Dictionary) -> void:
+	var button: Button = Button.new()
+	button.icon = icon
+	button.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	button.pressed.connect(action)
+	button.custom_minimum_size.x = Constants.SMALL_BUTTON_WIDTH
+	_apply_button_styles(button, styles)
+	button.tooltip_text = tooltip
+	scroll_button_container.add_child(button)
 
 func _scroll_to_top():
 	var script: Script = EditorInterface.get_script_editor().get_current_script()
@@ -1487,15 +1385,9 @@ func _scroll_to_bottom():
 # Before that it was the second ItemList, right after the script list.
 func _find_native_outline() -> Control:
 	for tree: Node in outline_container.find_children("*", "Tree", true, false):
-		if not String(tree.name).begins_with(STALE_NODE_PREFIX):
+		if not String(tree.name).begins_with(Constants.NODE_PREFIX):
 			return tree
-	return find_or_null(outline_container.find_children("*", "ItemList", true, false), 1)
-
-# Missing nodes are reported once by the plugin as a toast, so no error here.
-func find_or_null(arr: Array[Node], index: int = 0) -> Node:
-	if index >= arr.size():
-		return null
-	return arr[index]
+	return UiUtils.find_or_null(outline_container.find_children("*", "ItemList", true, false), 1)
 
 class OutlineCache:
 	var classes: Array[String] = []

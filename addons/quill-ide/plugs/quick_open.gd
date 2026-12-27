@@ -2,23 +2,10 @@
 extends PopupPanel
 class_name QuickOpenPopup
 
-const ADDONS: StringName = &"res://addons"
-const SEPARATOR: StringName = &" - "
-const STRUCTURE_START: StringName = &"("
-const STRUCTURE_END: StringName = &")"
-
 const SymbolParser = preload("res://addons/quill-ide/plugs/symbol_parser.gd")
 const ProjectFiles = preload("res://addons/quill-ide/plugs/project_files.gd")
-
-# Typing this first switches from files to symbols across all scripts.
-const SYMBOL_PREFIX: String = "@"
-const MAX_SYMBOL_RESULTS: int = 200
-
-const ORDER: Dictionary[StringName, int] = {
-	&"PackedScene": 0,
-	&"GDScript": 1,
-	&"Object": 2
-}
+const Constants = preload("res://addons/quill-ide/plugs/constants.gd")
+const UiUtils = preload("res://addons/quill-ide/plugs/ui_utils.gd")
 
 enum Category {
 	ALL = 0, SCENES = 1, GDSCRIPTS = 2, RESOURCES = 3
@@ -77,29 +64,29 @@ func _ready() -> void:
 	file_system.filesystem_changed.connect(schedule_rebuild)
 
 	filter_txt.gui_input.connect(navigate_in_files_list)
-	filter_txt.placeholder_text = "Search files, or start with %s to search symbols" % SYMBOL_PREFIX
+	filter_txt.placeholder_text = "Search files, or start with %s to search symbols" % Constants.SYMBOL_PREFIX
 
 func load_show_addons_setting() -> int:
-	if (plugin != null and plugin.has_meta(&"quick_open_show_addons")):
-		return 1 if plugin.get_meta(&"quick_open_show_addons") else 0
+	if (plugin != null and plugin.has_meta(Constants.SHOW_ADDONS_META)):
+		return 1 if plugin.get_meta(Constants.SHOW_ADDONS_META) else 0
 	return 0
 
 func _on_show_addons_changed():
 	if (plugin != null):
-		plugin.set_meta(&"quick_open_show_addons", search_option_btn.get_selected_id() == 1)
+		plugin.set_meta(Constants.SHOW_ADDONS_META, search_option_btn.get_selected_id() == 1)
 
 func _shortcut_input(event: InputEvent) -> void:
 	if (!event.is_pressed() || event.is_echo()):
 		return
 
-	if (plugin.tab_cycle_forward_shc.matches_event(event)):
+	if (plugin.matches(Constants.TAB_CYCLE_FORWARD, event)):
 		get_viewport().set_input_as_handled()
 
 		var new_tab: int = filter_bar.current_tab + 1
 		if (new_tab == filter_bar.get_tab_count()):
 			new_tab = 0
 		filter_bar.current_tab = new_tab
-	elif (plugin.tab_cycle_backward_shc.matches_event(event)):
+	elif (plugin.matches(Constants.TAB_CYCLE_BACKWARD, event)):
 		get_viewport().set_input_as_handled()
 
 		var new_tab: int = filter_bar.current_tab - 1
@@ -117,7 +104,7 @@ func _input(event: InputEvent) -> void:
 				viewport.set_input_as_handled()
 
 func navigate_in_files_list(event: InputEvent):
-	plugin.navigate_on_list(event, files_list, open_file)
+	UiUtils.navigate_on_list(event, files_list, open_file, true)
 
 func set_category(category: Category):
 	var old_tab: int = filter_bar.current_tab
@@ -230,16 +217,17 @@ func build_file_cache_dir(dir: EditorFileSystemDirectory):
 
 	for index: int in dir.get_file_count():
 		var file: String = dir.get_file_path(index)
-		if (search_option_btn.get_selected_id() == 0 && file.begins_with(ADDONS)):
+		if (search_option_btn.get_selected_id() == 0 && file.begins_with(Constants.ADDONS_PREFIX)):
 			continue
 
 		var last_delimiter: int = file.rfind(&"/")
 
 		var file_name: String = file.substr(last_delimiter + 1)
-		# Show the folder after the name, e.g. "player.gd - (scripts/actors)". 6 is len("res://").
-		var file_structure: String = &""
-		if (file_name.length() + 6 != file.length()):
-			file_structure = SEPARATOR + STRUCTURE_START + file.substr(6, last_delimiter - 6) + STRUCTURE_END
+		# Show the folder after the name, e.g. "player.gd - (scripts/actors)".
+		var root_length: int = "res://".length()
+		var file_structure: String = ""
+		if (file_name.length() + root_length != file.length()):
+			file_structure = Constants.QUICK_OPEN_FOLDER_SEPARATOR + "(" + file.substr(root_length, last_delimiter - root_length) + ")"
 
 		var file_data: FileData = FileData.new()
 		file_data.file = file
@@ -265,8 +253,8 @@ func change_fill_files_list():
 func fill_files_list():
 	files_list.clear()
 
-	if (filter_txt.text.begins_with(SYMBOL_PREFIX)):
-		fill_symbols_list(filter_txt.text.substr(SYMBOL_PREFIX.length()).strip_edges())
+	if (filter_txt.text.begins_with(Constants.SYMBOL_PREFIX)):
+		fill_symbols_list(filter_txt.text.substr(Constants.SYMBOL_PREFIX.length()).strip_edges())
 		return
 
 	if (filter_bar.current_tab == 0):
@@ -293,8 +281,8 @@ func fill_files_list_with(files: Array[FileData], comparator: Callable):
 		for file_data: FileData in files:
 			by_path[file_data.file] = file_data
 
-		var recent_color: Color = EditorInterface.get_editor_settings().get_setting("interface/theme/accent_color")
-		recent_color.a = 0.08
+		var recent_color: Color = EditorInterface.get_editor_settings().get_setting(Constants.GODOT_ACCENT_COLOR)
+		recent_color.a = Constants.RECENT_FILE_BG_ALPHA
 		for path: String in plugin.navigation_history.recent_files:
 			if (by_path.has(path)):
 				recent[path] = true
@@ -317,8 +305,8 @@ func add_file_item(file_data: FileData):
 	files_list.set_item_tooltip(files_list.item_count - 1, file_data.file)
 
 func sort_by_order_filter(file_data1: FileData, file_data2: FileData) -> bool:
-	var order1: int = ORDER.get(file_data1.file_type, ORDER.size())
-	var order2: int = ORDER.get(file_data2.file_type, ORDER.size())
+	var order1: int = Constants.FILE_TYPE_ORDER.get(file_data1.file_type, Constants.FILE_TYPE_ORDER.size())
+	var order2: int = Constants.FILE_TYPE_ORDER.get(file_data2.file_type, Constants.FILE_TYPE_ORDER.size())
 
 	if (order1 != order2):
 		return order1 < order2
@@ -396,19 +384,19 @@ func fill_symbols_list(query: String):
 			return a.name.length() < b.name.length()
 		return a.name.naturalnocasecmp_to(b.name) < 0)
 
-	for i: int in mini(matches.size(), MAX_SYMBOL_RESULTS):
+	for i: int in mini(matches.size(), Constants.MAX_SYMBOL_RESULTS):
 		var data: SymbolData = matches[i]
 		var label: String = data.name + ("()" if data.kind == SymbolParser.KIND_FUNC else "")
 		if (!data.owner_name.is_empty()):
 			label = data.owner_name + "." + label
-		label += SEPARATOR + data.path.get_file() + ":" + str(data.line + 1)
+		label += Constants.QUICK_OPEN_FOLDER_SEPARATOR + data.path.get_file() + ":" + str(data.line + 1)
 
 		files_list.add_item(label, get_symbol_icon(data))
 		files_list.set_item_metadata(files_list.item_count - 1, { &"path": data.path, &"line": data.line })
 		files_list.set_item_tooltip(files_list.item_count - 1, "%s %s\n%s:%d" % [data.kind, data.name, data.path, data.line + 1])
 
-	if (matches.size() > MAX_SYMBOL_RESULTS):
-		files_list.add_item("... %d more, keep typing to narrow it down" % (matches.size() - MAX_SYMBOL_RESULTS))
+	if (matches.size() > Constants.MAX_SYMBOL_RESULTS):
+		files_list.add_item("... %d more, keep typing to narrow it down" % (matches.size() - Constants.MAX_SYMBOL_RESULTS))
 		files_list.set_item_disabled(files_list.item_count - 1, true)
 		files_list.set_item_selectable(files_list.item_count - 1, false)
 

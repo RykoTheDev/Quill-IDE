@@ -6,18 +6,10 @@ extends HBoxContainer
 
 signal top_level_symbol_changed(symbol_name: String)
 
-const REPARSE_DELAY: float = 0.3
-const SEPARATOR: String = "›"
-
 const SymbolParser = preload("res://addons/quill-ide/plugs/symbol_parser.gd")
+const Constants = preload("res://addons/quill-ide/plugs/constants.gd")
+const UiUtils = preload("res://addons/quill-ide/plugs/ui_utils.gd")
 
-const KIND_FUNC: StringName = SymbolParser.KIND_FUNC
-const KIND_CLASS: StringName = SymbolParser.KIND_CLASS
-const KIND_CLASS_NAME: StringName = SymbolParser.KIND_CLASS_NAME
-const KIND_VAR: StringName = SymbolParser.KIND_VAR
-const KIND_CONST: StringName = SymbolParser.KIND_CONST
-const KIND_SIGNAL: StringName = SymbolParser.KIND_SIGNAL
-const KIND_ENUM: StringName = SymbolParser.KIND_ENUM
 
 var settings_manager: QuillSettingsManager
 var icon_manager: IconManager
@@ -38,7 +30,7 @@ var refresh_queued: bool = false
 func init(settings_mgr: QuillSettingsManager, icon_mgr: IconManager) -> bool:
 	settings_manager = settings_mgr
 	icon_manager = icon_mgr
-	name = &"QuillBreadcrumbs"
+	name = Constants.BREADCRUMBS_NAME
 
 	var script_editor: ScriptEditor = EditorInterface.get_script_editor()
 	var containers: Array[Node] = script_editor.find_children("*", "TabContainer", true, false)
@@ -47,10 +39,7 @@ func init(settings_mgr: QuillSettingsManager, icon_mgr: IconManager) -> bool:
 	tab_container = containers[0]
 
 	# A previous instance that never got to clean up (script reload, crash) may have left its bar.
-	var stale: Node = tab_container.get_parent().get_node_or_null(NodePath(name))
-	if stale:
-		stale.get_parent().remove_child(stale)
-		stale.queue_free()
+	UiUtils.free_named(tab_container.get_parent(), name)
 
 	clip_contents = true
 	add_theme_constant_override(&"separation", 0)
@@ -61,7 +50,7 @@ func init(settings_mgr: QuillSettingsManager, icon_mgr: IconManager) -> bool:
 
 	reparse_timer = Timer.new()
 	reparse_timer.one_shot = true
-	reparse_timer.wait_time = REPARSE_DELAY
+	reparse_timer.wait_time = Constants.BREADCRUMB_REPARSE_SECONDS
 	reparse_timer.timeout.connect(_reparse)
 	add_child(reparse_timer)
 
@@ -101,10 +90,7 @@ func get_top_level_symbol() -> Dictionary:
 	return symbols[current_chain[0]] if not current_chain.is_empty() else {}
 
 func _on_active_script_changed(_script: Script):
-	var new_code_edit: CodeEdit = null
-	var editor_base: ScriptEditorBase = EditorInterface.get_script_editor().get_current_editor()
-	if editor_base and editor_base.get_base_editor() is CodeEdit:
-		new_code_edit = editor_base.get_base_editor()
+	var new_code_edit: CodeEdit = UiUtils.current_code_edit()
 
 	if new_code_edit != code_edit:
 		_detach_code_edit()
@@ -188,8 +174,8 @@ func _rebuild_crumbs():
 
 	for index: int in current_chain:
 		var separator: Label = Label.new()
-		separator.text = SEPARATOR
-		separator.modulate.a = 0.5
+		separator.text = Constants.BREADCRUMB_SEPARATOR
+		separator.modulate.a = Constants.BREADCRUMB_SEPARATOR_ALPHA
 		crumbs.add_child(separator)
 
 		var symbol: Dictionary = symbols[index]
@@ -207,11 +193,11 @@ func _add_crumb(text: String, icon: Texture2D, sibling_parent: int, symbol_index
 
 func _get_symbol_icon(symbol: Dictionary) -> Texture2D:
 	match symbol[&"kind"]:
-		KIND_FUNC: return icon_manager.get_func_icon(symbol[&"name"])
-		KIND_CLASS, KIND_CLASS_NAME: return icon_manager.class_icon
-		KIND_SIGNAL: return icon_manager.signal_icon
-		KIND_CONST, KIND_ENUM: return icon_manager.constant_icon
-		KIND_VAR: return icon_manager.export_icon if symbol[&"exported"] else icon_manager.property_icon
+		SymbolParser.KIND_FUNC: return icon_manager.get_func_icon(symbol[&"name"])
+		SymbolParser.KIND_CLASS, SymbolParser.KIND_CLASS_NAME: return icon_manager.class_icon
+		SymbolParser.KIND_SIGNAL: return icon_manager.signal_icon
+		SymbolParser.KIND_CONST, SymbolParser.KIND_ENUM: return icon_manager.constant_icon
+		SymbolParser.KIND_VAR: return icon_manager.export_icon if symbol[&"exported"] else icon_manager.property_icon
 	return null
 
 func _show_symbol_popup(sibling_parent: int, current_index: int, anchor: Control):

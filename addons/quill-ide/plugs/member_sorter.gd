@@ -10,14 +10,7 @@ extends RefCounted
 ## Anything it doesn't understand at the top level makes it refuse rather than guess.
 
 const SymbolParser = preload("res://addons/quill-ide/plugs/symbol_parser.gd")
-
-const ENGINE_FUNCS: String = "Engine Callbacks"
-const FUNCS: String = "Functions"
-const SIGNALS: String = "Signals"
-const EXPORTED: String = "Exported Properties"
-const PROPERTIES: String = "Properties"
-const CLASSES: String = "Classes"
-const CONSTANTS: String = "Constants"
+const Constants = preload("res://addons/quill-ide/plugs/constants.gd")
 
 const CALLBACK_ORDER: PackedStringArray = [
 	"_static_init", "_init", "_enter_tree", "_ready", "_exit_tree",
@@ -120,7 +113,7 @@ static func sort(lines: PackedStringArray, category_order: PackedStringArray, en
 		var rank_b: int = _category_rank(b[&"category"], category_order)
 		if rank_a != rank_b:
 			return rank_a < rank_b
-		if a[&"category"] == ENGINE_FUNCS:
+		if a[&"category"] == Constants.CATEGORY_ENGINE_FUNCS:
 			var callback_a: int = _callback_rank(a[&"name"])
 			var callback_b: int = _callback_rank(b[&"name"])
 			if callback_a != callback_b:
@@ -139,7 +132,7 @@ static func sort(lines: PackedStringArray, category_order: PackedStringArray, en
 	var previous_multiline: bool = false
 	var new_starts: Dictionary = {}
 	for unit: Dictionary in sorted:
-		var spaced: bool = unit[&"category"] in [ENGINE_FUNCS, FUNCS, CLASSES]
+		var spaced: bool = unit[&"category"] in [String(Constants.CATEGORY_ENGINE_FUNCS), String(Constants.CATEGORY_FUNCS), String(Constants.CATEGORY_CLASSES)]
 		var multiline: bool = unit[&"lines"].size() > 1
 		var blanks: int = 0
 		if previous_category.is_empty():
@@ -177,12 +170,12 @@ static func sort(lines: PackedStringArray, category_order: PackedStringArray, en
 
 static func _categorize(keyword: String, name: String, annotations: String, engine_callbacks: Dictionary) -> String:
 	match keyword:
-		"signal": return SIGNALS
-		"const", "enum": return CONSTANTS
-		"class": return CLASSES
-		"var": return EXPORTED if annotations.contains("@export") else PROPERTIES
-		"func": return ENGINE_FUNCS if engine_callbacks.has(name) else FUNCS
-	return FUNCS
+		"signal": return Constants.CATEGORY_SIGNALS
+		"const", "enum": return Constants.CATEGORY_CONSTANTS
+		"class": return Constants.CATEGORY_CLASSES
+		"var": return Constants.CATEGORY_EXPORTED if annotations.contains("@export") else Constants.CATEGORY_PROPERTIES
+		"func": return Constants.CATEGORY_ENGINE_FUNCS if engine_callbacks.has(name) else Constants.CATEGORY_FUNCS
+	return Constants.CATEGORY_FUNCS
 
 # Member vars are initialised top to bottom, so "var b = a * 2" only works while a is above b.
 # Returns a message if the new order would put a var above one its initialiser uses.
@@ -207,7 +200,7 @@ static func _find_broken_dependency(units: Array[Dictionary], sorted: Array[Dict
 
 static func _category_rank(category: String, category_order: PackedStringArray) -> int:
 	var index: int = category_order.find(category)
-	return index if index != -1 else 999
+	return index if index != -1 else Constants.UNLISTED_RANK
 
 static func _callback_rank(func_name: String) -> int:
 	var index: int = CALLBACK_ORDER.find(func_name)

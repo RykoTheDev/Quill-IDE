@@ -1,10 +1,12 @@
 @tool
 class_name TabManager
 
-const BUILT_IN_SCRIPT: StringName = &"::GDScript"
+const Constants = preload("res://addons/quill-ide/plugs/constants.gd")
+const UiUtils = preload("res://addons/quill-ide/plugs/ui_utils.gd")
 
 var scripts_tab_container: TabContainer
 var scripts_tab_bar: TabBar
+var is_styling_tabs: bool = false
 var script_filter_txt: LineEdit
 var scripts_item_list: ItemList
 var panel_container: Node
@@ -38,12 +40,12 @@ func init(settings_mgr: QuillSettingsManager, icon_mgr: IconManager) -> bool:
 	icon_manager = icon_mgr
 
 	var script_editor: ScriptEditor = EditorInterface.get_script_editor()
-	var split_container: Node = find_or_null(script_editor.find_children("*", "HSplitContainer", true, false))
+	var split_container: Node = UiUtils.find_or_null(script_editor.find_children("*", "HSplitContainer", true, false))
 	# First ItemList in the script editor is the open-scripts list. We mostly hide it,
 	# but it's still what Godot uses to switch/close scripts, so we drive it from the tabs.
-	var found_list: ItemList = find_or_null(script_editor.find_children("*", "ItemList", true, false))
-	var found_filter: LineEdit = find_or_null(found_list.get_parent().find_children("*", "LineEdit", true, false)) if found_list else null
-	var found_tabs: TabContainer = find_or_null(script_editor.find_children("*", "TabContainer", true, false))
+	var found_list: ItemList = UiUtils.find_or_null(script_editor.find_children("*", "ItemList", true, false))
+	var found_filter: LineEdit = UiUtils.find_or_null(found_list.get_parent().find_children("*", "LineEdit", true, false)) if found_list else null
+	var found_tabs: TabContainer = UiUtils.find_or_null(script_editor.find_children("*", "TabContainer", true, false))
 	if not split_container or split_container.get_child_count() == 0 or not found_list or not found_filter or not found_tabs:
 		return false
 
@@ -75,6 +77,7 @@ func init(settings_mgr: QuillSettingsManager, icon_mgr: IconManager) -> bool:
 	scripts_tab_bar.mouse_exited.connect(_on_tab_bar_mouse_exited)
 	scripts_tab_bar.active_tab_rearranged.connect(_on_active_tab_rearranged)
 	scripts_tab_bar.gui_input.connect(_on_tab_bar_gui_input)
+	scripts_tab_bar.theme_changed.connect(_on_tab_bar_theme_changed)
 	scripts_tab_bar.tab_changed.connect(_on_tab_changed)
 
 	panel_container = scripts_item_list.get_parent().get_parent()
@@ -119,6 +122,7 @@ func cleanup():
 			[scripts_tab_bar.tab_hovered, _on_tab_hovered],
 			[scripts_tab_bar.active_tab_rearranged, _on_active_tab_rearranged],
 			[scripts_tab_bar.tab_changed, _on_tab_changed],
+			[scripts_tab_bar.theme_changed, _on_tab_bar_theme_changed],
 		]:
 			var tab_signal: Signal = connection[0]
 			if tab_signal.is_connected(connection[1]):
@@ -127,6 +131,7 @@ func cleanup():
 		# Undo _customize_tabbar.
 		for stylebox: StringName in [&"tab_unselected", &"tab_hovered", &"tab_selected", &"tab_focus"]:
 			scripts_tab_bar.remove_theme_stylebox_override(stylebox)
+		scripts_tab_bar.remove_theme_color_override(&"font_selected_color")
 	scripts_tab_container = null
 	scripts_tab_bar = null
 
@@ -177,17 +182,28 @@ func on_script_saved(_script: Script):
 	# Any tab could be the one saved (Save All), and update_tabs() is cheap.
 	update_tabs()
 
+# Godot's delayed theme refresh puts its own styles back on the bar, so ours go on again.
+func _on_tab_bar_theme_changed() -> void:
+	if not is_styling_tabs:
+		_restyle_tabs.call_deferred()
+
+func _restyle_tabs() -> void:
+	if scripts_tab_bar:
+		_customize_tabbar(scripts_tab_bar)
+
 func _customize_tabbar(tab_bar: TabBar) -> void:
-	var editor_settings = EditorInterface.get_editor_settings()
-	var base_color: Color = editor_settings.get_setting("interface/theme/base_color")
-	var contrast_factor: float = 0.25
-	var bg_color: Color = base_color.darkened(contrast_factor)
+	# Setting overrides emits theme_changed too.
+	is_styling_tabs = true
+	var base_color: Color = EditorInterface.get_editor_settings().get_setting(Constants.GODOT_BASE_COLOR)
+	# The selected tab flows into the code below it, so it takes the code editor's own background.
+	var editor_settings: EditorSettings = EditorInterface.get_editor_settings()
+	var bg_color: Color = editor_settings.get_setting(Constants.GODOT_CODE_BG_COLOR)
 	tab_bar.theme = TAB_THEME
 	var sb_normal = TAB_THEME.get_stylebox("tab_unselected", "TabBar").duplicate()
 	sb_normal.bg_color = base_color
 	
 	var sb_hover = TAB_THEME.get_stylebox("tab_hovered", "TabBar").duplicate()
-	sb_hover.bg_color = Color(0.146, 0.167, 0.2)
+	sb_hover.bg_color = Constants.TAB_HOVER_COLOR
 	
 	var sb_focus = TAB_THEME.get_stylebox("tab_selected", "TabBar").duplicate()
 	sb_focus.bg_color = bg_color
@@ -197,17 +213,29 @@ func _customize_tabbar(tab_bar: TabBar) -> void:
 	tab_bar.add_theme_stylebox_override("tab_hovered", sb_hover)
 	tab_bar.add_theme_stylebox_override("tab_selected", sb_focus)
 	tab_bar.add_theme_stylebox_override("tab_focus", sb_focus)
+	# A light code theme under a dark editor theme would leave the tab title unreadable.
+	if bg_color.get_luminance() > 0.5:
+		tab_bar.add_theme_color_override(&"font_selected_color", editor_settings.get_setting(Constants.GODOT_CODE_TEXT_COLOR))
+	else:
+		tab_bar.remove_theme_color_override(&"font_selected_color")
+	is_styling_tabs = false
 
 
 func handle_settings_change(changed_settings: PackedStringArray, settings_mgr: QuillSettingsManager):
 	settings_manager = settings_mgr
 
+	# Deferred: picking a colour theme rewrites the highlighting colours after this is emitted.
 	for setting: String in changed_settings:
-		if setting == settings_manager.SCRIPT_LIST_VISIBLE:
+		if setting.begins_with(Constants.GODOT_CODE_THEME_ROOT):
+			_customize_tabbar.call_deferred(scripts_tab_bar)
+			break
+
+	for setting: String in changed_settings:
+		if setting == Constants.SCRIPT_LIST_VISIBLE:
 			update_script_list_visibility()
-		elif setting == settings_manager.SCRIPT_TABS_VISIBLE:
+		elif setting == Constants.SCRIPT_TABS_VISIBLE:
 			scripts_tab_container.tabs_visible = settings_manager.is_script_tabs_visible
-		elif setting == settings_manager.MINIMALISM:
+		elif setting == Constants.MINIMALISM:
 			_update_minimalism()
 
 func _update_minimalism():
@@ -269,10 +297,7 @@ func get_tab_scripts() -> Dictionary[int, Script]:
 	var script_editor: ScriptEditor = EditorInterface.get_script_editor()
 	var scripts: Array[Script] = script_editor.get_open_scripts()
 
-	var script_editors: Array[ScriptEditorBase] = []
-	for editor: ScriptEditorBase in script_editor.get_open_script_editors():
-		if editor.get_class() != &"TextEditor":
-			script_editors.append(editor)
+	var script_editors: Array[ScriptEditorBase] = UiUtils.open_script_editors()
 	if script_editors.size() != scripts.size():
 		return result
 
@@ -372,7 +397,7 @@ func _is_tab_unsaved(tab_idx: int) -> bool:
 	return row < scripts_item_list.item_count and scripts_item_list.get_item_text(row).ends_with("(*)")
 
 func _on_script_filter_input(event: InputEvent):
-	navigate_on_list(event, scripts_item_list, _select_script)
+	UiUtils.navigate_on_list(event, scripts_item_list, _select_script)
 
 func _on_tab_changed(index: int):
 	selected_tab = index
@@ -403,8 +428,8 @@ func _on_tab_changed(index: int):
 	if settings_manager and settings_manager.is_auto_navigate_in_fs && script_editor.get_current_script() != null:
 		var file: String = script_editor.get_current_script().get_path()
 
-		if file.contains(BUILT_IN_SCRIPT):
-			file = file.get_slice(BUILT_IN_SCRIPT, 0)
+		if file.contains(Constants.BUILT_IN_SCRIPT):
+			file = file.get_slice(Constants.BUILT_IN_SCRIPT, 0)
 
 		file_to_navigate = file
 	else:
@@ -503,15 +528,6 @@ func _on_tab_rmb(tab_idx: int):
 #
 # Only English labels are recognised; with the editor in another language the copy is unchanged.
 
-# Positive on purpose: PopupMenu reports an item with a negative id by its position instead, and
-# position 2 handed to Godot is its "Open File" command. Large enough not to clash with Godot's ids.
-const CLOSE_TABS_LEFT_ID: int = 900001
-const CLOSE_TABS_RIGHT_ID: int = 900002
-const PROXY_MENU_NAME: StringName = &"QuillTabContextMenu"
-const CLOSE_BELOW_TEXTS: PackedStringArray = ["Close Tabs Below"]
-const MOVE_UP_TEXTS: PackedStringArray = ["Move Document Up", "Move Up"]
-const MOVE_DOWN_TEXTS: PackedStringArray = ["Move Document Down", "Move Down"]
-
 var godot_menu: PopupMenu
 var proxy_menu: PopupMenu
 var context_tab_idx: int = -1
@@ -538,17 +554,17 @@ func _adapt_context_menu(tab_idx: int):
 
 	for i: int in popup.item_count:
 		var text: String = popup.get_item_text(i)
-		if CLOSE_BELOW_TEXTS.has(text):
+		if Constants.CLOSE_BELOW_TEXTS.has(text):
 			if has_left:
-				proxy_menu.add_item("Close Tabs to the Left", CLOSE_TABS_LEFT_ID)
+				proxy_menu.add_item("Close Tabs to the Left", Constants.CLOSE_TABS_LEFT_ID)
 			if has_right:
-				proxy_menu.add_item("Close Tabs to the Right", CLOSE_TABS_RIGHT_ID)
+				proxy_menu.add_item("Close Tabs to the Right", Constants.CLOSE_TABS_RIGHT_ID)
 			continue
-		if MOVE_UP_TEXTS.has(text):
+		if Constants.MOVE_UP_TEXTS.has(text):
 			if tab_idx == 0:
 				continue
 			text = "Move Tab Left"
-		elif MOVE_DOWN_TEXTS.has(text):
+		elif Constants.MOVE_DOWN_TEXTS.has(text):
 			if tab_idx == last_tab:
 				continue
 			text = "Move Tab Right"
@@ -564,12 +580,9 @@ func _ensure_proxy_menu():
 	if is_instance_valid(proxy_menu):
 		return
 	var base_control: Control = EditorInterface.get_base_control()
-	var stale: Node = base_control.get_node_or_null(NodePath(PROXY_MENU_NAME))
-	if stale:
-		base_control.remove_child(stale)
-		stale.queue_free()
+	UiUtils.free_named(base_control, Constants.TAB_CONTEXT_MENU_NAME)
 	proxy_menu = PopupMenu.new()
-	proxy_menu.name = PROXY_MENU_NAME
+	proxy_menu.name = Constants.TAB_CONTEXT_MENU_NAME
 	proxy_menu.id_pressed.connect(_on_proxy_id_pressed)
 	base_control.add_child(proxy_menu)
 
@@ -596,10 +609,10 @@ func _copy_menu_item(from: PopupMenu, index: int, text: String):
 	proxy_menu.set_item_tooltip(added, from.get_item_tooltip(index))
 
 func _on_proxy_id_pressed(id: int):
-	if id == CLOSE_TABS_LEFT_ID:
+	if id == Constants.CLOSE_TABS_LEFT_ID:
 		close_tabs_beside(context_tab_idx, true)
 		return
-	if id == CLOSE_TABS_RIGHT_ID:
+	if id == Constants.CLOSE_TABS_RIGHT_ID:
 		close_tabs_beside(context_tab_idx, false)
 		return
 	if not is_instance_valid(godot_menu):
@@ -662,54 +675,6 @@ func _on_tab_bar_gui_input(event: InputEvent):
 
 func _select_script(selected_idx: int):
 	scripts_item_list.item_selected.emit(selected_idx)
-
-func navigate_on_list(event: InputEvent, list: ItemList, submit: Callable):
-	if event.is_action_pressed(&"ui_text_submit"):
-		var index: int = get_list_index(list)
-		if index == -1:
-			return
-		submit.call(index)
-		list.accept_event()
-	elif event.is_action_pressed(&"ui_down", true):
-		var index: int = get_list_index(list)
-		if index == list.item_count - 1:
-			return
-		navigate_list(list, index, 1)
-	elif event.is_action_pressed(&"ui_up", true):
-		var index: int = get_list_index(list)
-		if index <= 0:
-			return
-		navigate_list(list, index, -1)
-	elif event.is_action_pressed(&"ui_page_down", true):
-		var index: int = get_list_index(list)
-		if index == list.item_count - 1:
-			return
-		navigate_list(list, index, 5)
-	elif event.is_action_pressed(&"ui_page_up", true):
-		var index: int = get_list_index(list)
-		if index <= 0:
-			return
-		navigate_list(list, index, -5)
-	elif event is InputEventKey && list.item_count > 0 && !list.is_anything_selected():
-		list.select(0)
-
-func get_list_index(list: ItemList) -> int:
-	var items: PackedInt32Array = list.get_selected_items()
-	if items.is_empty():
-		return -1
-	return items[0]
-
-func navigate_list(list: ItemList, index: int, amount: int):
-	index = clamp(index + amount, 0, list.item_count - 1)
-	list.select(index)
-	list.ensure_current_is_visible()
-	list.accept_event()
-
-# Missing nodes are reported once by the plugin as a toast, so no error here.
-static func find_or_null(arr: Array[Node], index: int = 0) -> Node:
-	if index >= arr.size():
-		return null
-	return arr[index]
 
 class TabStateCache:
 	var tabs_visible: bool

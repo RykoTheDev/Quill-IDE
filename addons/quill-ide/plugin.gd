@@ -1,9 +1,8 @@
 @tool
 extends EditorPlugin
 
-const BUILT_IN_SCRIPT: StringName = &"::GDScript"
-const QUICK_OPEN_INTERVAL: float = 400.0
-
+const Constants = preload("res://addons/quill-ide/plugs/constants.gd")
+const UiUtils = preload("res://addons/quill-ide/plugs/ui_utils.gd")
 const QuillSettingsManager = preload("uid://cuc2uwqgbhjmi")
 const TabManager = preload("uid://rcrd4dy7nevv")
 const OutlineManager = preload("uid://p1uc0k4gy6jr")
@@ -18,29 +17,9 @@ const SmoothCaretManager = preload("res://addons/quill-ide/plugs/smooth_caret_ma
 const TabExtras = preload("res://addons/quill-ide/plugs/tab_extras.gd")
 const SplitView = preload("res://addons/quill-ide/plugs/split_view.gd")
 const ZenMode = preload("res://addons/quill-ide/plugs/zen_mode.gd")
+const ScriptFade = preload("res://addons/quill-ide/plugs/script_fade.gd")
 
 const QUICK_OPEN_SCENE: PackedScene = preload("res://addons/quill-ide/plugs/quick_open.tscn")
-#TODO dsada
-const QUILL: StringName = &"Quill/"
-const QUICK_OPEN: StringName = QUILL + &"QuickOpen/"
-const OPEN_QUICK_SEARCH_POPUP: StringName = QUICK_OPEN + &"open_quick_search_popup"
-const OPEN_QUICK_SEARCH_POPUP_SCENES: StringName = QUICK_OPEN + &"open_quick_search_popup_scenes"
-const OPEN_QUICK_SEARCH_POPUP_GDSCRIPTS: StringName = QUICK_OPEN + &"open_quick_search_popup_gdscripts"
-const OPEN_QUICK_SEARCH_POPUP_RESOURCES: StringName = QUICK_OPEN + &"open_quick_search_popup_resources"
-const TAB_CYCLE_FORWARD: StringName = QUICK_OPEN + &"tab_cycle_forward"
-const TAB_CYCLE_BACKWARD: StringName = QUICK_OPEN + &"tab_cycle_backward"
-
-const NAVIGATION: StringName = QUILL + &"Navigation/"
-const HISTORY_BACK: StringName = NAVIGATION + &"history_back"
-const HISTORY_FORWARD: StringName = NAVIGATION + &"history_forward"
-const TOGGLE_BOOKMARK: StringName = NAVIGATION + &"toggle_bookmark"
-const NEXT_BOOKMARK: StringName = NAVIGATION + &"next_bookmark"
-const PREVIOUS_BOOKMARK: StringName = NAVIGATION + &"previous_bookmark"
-const FIND_USAGES: StringName = NAVIGATION + &"find_usages"
-const TOGGLE_PIN: StringName = NAVIGATION + &"toggle_pin_tab"
-const TOGGLE_SPLIT: StringName = NAVIGATION + &"toggle_split_view"
-const TOGGLE_ZEN: StringName = NAVIGATION + &"toggle_zen_mode"
-
 var settings_manager: QuillSettingsManager
 var tab_manager: TabManager
 var outline_manager: OutlineManager
@@ -55,29 +34,16 @@ var smooth_caret_manager: SmoothCaretManager
 var tab_extras: TabExtras
 var split_view: SplitView
 var zen_mode: ZenMode
+var script_fade: ScriptFade
+
+# Setting path -> Shortcut.
+var shortcuts: Dictionary[StringName, Shortcut] = {}
 
 var quick_open_popup: QuickOpenPopup
 var quick_open_tween: Tween
 
-var open_quick_search_popup_shc: Shortcut
-var open_quick_search_popup_scenes_shc: Shortcut
-var open_quick_search_popup_gdscripts_shc: Shortcut
-var open_quick_search_popup_resources_shc: Shortcut
-var tab_cycle_forward_shc: Shortcut
-var tab_cycle_backward_shc: Shortcut
-var history_back_shc: Shortcut
-var history_forward_shc: Shortcut
-var toggle_bookmark_shc: Shortcut
-var next_bookmark_shc: Shortcut
-var previous_bookmark_shc: Shortcut
-var find_usages_shc: Shortcut
-var toggle_pin_shc: Shortcut
-var toggle_split_shc: Shortcut
-var toggle_zen_shc: Shortcut
-
-
 func _enter_tree() -> void:
-	init_quick_open_shortcuts()
+	_init_shortcuts()
 
 	icon_manager = IconManager.new()
 	icon_manager.init_icons()
@@ -112,6 +78,8 @@ func _enter_tree() -> void:
 	if not tab_containers.is_empty():
 		split_view = SplitView.new()
 		split_view.init(tab_containers[0])
+		script_fade = ScriptFade.new()
+		script_fade.init(tab_containers[0], settings_manager)
 	else:
 		failed_features.append("Split view")
 
@@ -141,7 +109,7 @@ func _enter_tree() -> void:
 		breadcrumb_bar.top_level_symbol_changed.connect(outline_manager.follow_symbol)
 
 	var base_control: Control = EditorInterface.get_base_control()
-	var stale_popup: Node = base_control.get_node_or_null(NodePath(UsagesPopup.NAME))
+	var stale_popup: Node = base_control.get_node_or_null(NodePath(Constants.USAGES_POPUP_NAME))
 	if stale_popup:
 		base_control.remove_child(stale_popup)
 		stale_popup.queue_free()
@@ -210,6 +178,9 @@ func _exit_tree() -> void:
 	if outline_manager:
 		outline_manager.cleanup()
 		outline_manager = null
+	if script_fade:
+		script_fade.cleanup()
+		script_fade = null
 	if tab_manager:
 		tab_manager.cleanup()
 		tab_manager = null
@@ -224,40 +195,42 @@ func _process(delta: float) -> void:
 	update_editor()
 	set_process(false)
 
+## Whether the event is the one bound to this shortcut setting.
+func matches(setting: StringName, event: InputEvent) -> bool:
+	var shortcut: Shortcut = shortcuts.get(setting)
+	return shortcut != null and shortcut.matches_event(event)
+
 func _shortcut_input(event: InputEvent) -> void:
-	if (!event.is_pressed() || event.is_echo()):
+	if not event.is_pressed() or event.is_echo():
 		return
 
 	# Quick open is a double tap (Shift by default): the first press starts a short timer,
 	# and a second press while it's still running opens the popup.
-	if open_quick_search_popup_shc and open_quick_search_popup_shc.matches_event(event):
-		if (quick_open_tween != null && quick_open_tween.is_running()):
+	if matches(Constants.OPEN_QUICK_SEARCH_POPUP, event):
+		if quick_open_tween != null and quick_open_tween.is_running():
 			get_viewport().set_input_as_handled()
-			if (quick_open_tween != null):
-				quick_open_tween.kill()
-
+			quick_open_tween.kill()
 			quick_open_tween = create_tween()
-			quick_open_tween.tween_interval(0.2)
+			quick_open_tween.tween_interval(Constants.QUICK_OPEN_DELAY_SECONDS)
 			quick_open_tween.tween_callback(open_quick_search_popup)
-			quick_open_tween.tween_callback(func(): quick_open_tween = null)
 		else:
 			quick_open_tween = create_tween()
-			quick_open_tween.tween_interval(QUICK_OPEN_INTERVAL / 1000.0)
-			quick_open_tween.tween_callback(func(): quick_open_tween = null)
-	elif open_quick_search_popup_scenes_shc and open_quick_search_popup_scenes_shc.matches_event(event):
+			quick_open_tween.tween_interval(Constants.DOUBLE_TAP_SECONDS)
+		quick_open_tween.tween_callback(func(): quick_open_tween = null)
+	elif matches(Constants.OPEN_QUICK_SEARCH_POPUP_SCENES, event):
 		get_viewport().set_input_as_handled()
 		open_quick_search_popup(QuickOpenPopup.Category.SCENES)
-	elif open_quick_search_popup_gdscripts_shc and open_quick_search_popup_gdscripts_shc.matches_event(event):
+	elif matches(Constants.OPEN_QUICK_SEARCH_POPUP_GDSCRIPTS, event):
 		get_viewport().set_input_as_handled()
 		open_quick_search_popup(QuickOpenPopup.Category.GDSCRIPTS)
-	elif open_quick_search_popup_resources_shc and open_quick_search_popup_resources_shc.matches_event(event):
+	elif matches(Constants.OPEN_QUICK_SEARCH_POPUP_RESOURCES, event):
 		get_viewport().set_input_as_handled()
 		open_quick_search_popup(QuickOpenPopup.Category.RESOURCES)
 
 func _input(event: InputEvent) -> void:
 	# Any other key in between cancels the double tap.
 	if (event is InputEventKey):
-		if open_quick_search_popup_shc and !open_quick_search_popup_shc.matches_event(event):
+		if shortcuts.get(Constants.OPEN_QUICK_SEARCH_POPUP) and not matches(Constants.OPEN_QUICK_SEARCH_POPUP, event):
 			if (quick_open_tween != null):
 				quick_open_tween.kill()
 				quick_open_tween = null
@@ -273,23 +246,23 @@ func _handle_navigation_input(event: InputEvent) -> void:
 		return
 
 	var handled: bool = true
-	if (event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_XBUTTON1) or (history_back_shc and history_back_shc.matches_event(event)):
+	if (event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_XBUTTON1) or matches(Constants.HISTORY_BACK, event):
 		if navigation_history: navigation_history.go_back()
-	elif (event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_XBUTTON2) or (history_forward_shc and history_forward_shc.matches_event(event)):
+	elif (event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_XBUTTON2) or matches(Constants.HISTORY_FORWARD, event):
 		if navigation_history: navigation_history.go_forward()
-	elif toggle_bookmark_shc and toggle_bookmark_shc.matches_event(event):
+	elif matches(Constants.TOGGLE_BOOKMARK, event):
 		_toggle_bookmark_at_caret()
-	elif next_bookmark_shc and next_bookmark_shc.matches_event(event):
+	elif matches(Constants.NEXT_BOOKMARK, event):
 		if outline_manager: outline_manager.goto_next_bookmark(1)
-	elif previous_bookmark_shc and previous_bookmark_shc.matches_event(event):
+	elif matches(Constants.PREVIOUS_BOOKMARK, event):
 		if outline_manager: outline_manager.goto_next_bookmark(-1)
-	elif find_usages_shc and find_usages_shc.matches_event(event):
+	elif matches(Constants.FIND_USAGES, event):
 		_find_usages_at_caret()
-	elif toggle_pin_shc and toggle_pin_shc.matches_event(event):
+	elif matches(Constants.TOGGLE_PIN, event):
 		if tab_extras: tab_extras.toggle_pin_current()
-	elif toggle_split_shc and toggle_split_shc.matches_event(event):
+	elif matches(Constants.TOGGLE_SPLIT, event):
 		if split_view: split_view.toggle()
-	elif toggle_zen_shc and toggle_zen_shc.matches_event(event):
+	elif matches(Constants.TOGGLE_ZEN, event):
 		if zen_mode: zen_mode.toggle()
 	else:
 		handled = false
@@ -307,9 +280,9 @@ func _toggle_bookmark_at_caret() -> void:
 	# Bookmarks find their line again by the outline's type/modifier, so convert to that.
 	var type: StringName = symbol[&"kind"]
 	var modifier: StringName = &""
-	if type == BreadcrumbBar.KIND_VAR and symbol[&"exported"]:
+	if type == SymbolParser.KIND_VAR and symbol[&"exported"]:
 		modifier = &"@export"
-	elif type == BreadcrumbBar.KIND_ENUM:
+	elif type == SymbolParser.KIND_ENUM:
 		type = &"const"
 		modifier = &"enum"
 	outline_manager.toggle_bookmark(symbol[&"name"], type, modifier)
@@ -319,10 +292,9 @@ func _toggle_bookmark_at_caret() -> void:
 func _find_usages_at_caret() -> void:
 	if not is_instance_valid(usages_popup):
 		return
-	var editor_base: ScriptEditorBase = EditorInterface.get_script_editor().get_current_editor()
-	if not editor_base or not editor_base.get_base_editor() is CodeEdit:
+	var code_edit: CodeEdit = UiUtils.current_code_edit()
+	if not code_edit:
 		return
-	var code_edit: CodeEdit = editor_base.get_base_editor()
 	var word: String = code_edit.get_word_under_caret()
 	if word.is_empty() or not word.is_valid_identifier():
 		return
@@ -381,14 +353,14 @@ func _on_scene_changed(scene_root: Node) -> void:
 
 func _get_window_layout(configuration: ConfigFile) -> void:
 	if outline_manager and outline_manager.outline_width > 0:
-		configuration.set_value("Quill-IDE", "outline_width", outline_manager.outline_width)
+		configuration.set_value(Constants.LAYOUT_SECTION, Constants.LAYOUT_OUTLINE_WIDTH_KEY, outline_manager.outline_width)
 
 # Godot restores its own split offset around here, and that one assumes the outline is on
 # the left. So put ours back right after it.
 func _set_window_layout(configuration: ConfigFile) -> void:
 	if not outline_manager:
 		return
-	var width: int = configuration.get_value("Quill-IDE", "outline_width", 0)
+	var width: int = configuration.get_value(Constants.LAYOUT_SECTION, Constants.LAYOUT_OUTLINE_WIDTH_KEY, 0)
 	if width > 0:
 		outline_manager.outline_width = width
 	outline_manager.update_outline_position.call_deferred()
@@ -426,176 +398,14 @@ func _on_settings_changed() -> void:
 	if split_view:
 		split_view.handle_settings_change()
 
-	sync_quick_open_settings(changed_settings)
-	sync_navigation_settings(changed_settings)
+	_sync_shortcuts(changed_settings)
 
-func sync_navigation_settings(changed_settings: PackedStringArray) -> void:
-	var editor_settings: EditorSettings = EditorInterface.get_editor_settings()
-	for setting: String in changed_settings:
-		match StringName(setting):
-			HISTORY_BACK: history_back_shc = editor_settings.get_setting(HISTORY_BACK)
-			HISTORY_FORWARD: history_forward_shc = editor_settings.get_setting(HISTORY_FORWARD)
-			TOGGLE_BOOKMARK: toggle_bookmark_shc = editor_settings.get_setting(TOGGLE_BOOKMARK)
-			NEXT_BOOKMARK: next_bookmark_shc = editor_settings.get_setting(NEXT_BOOKMARK)
-			PREVIOUS_BOOKMARK: previous_bookmark_shc = editor_settings.get_setting(PREVIOUS_BOOKMARK)
-			FIND_USAGES: find_usages_shc = editor_settings.get_setting(FIND_USAGES)
-			TOGGLE_PIN: toggle_pin_shc = editor_settings.get_setting(TOGGLE_PIN)
-			TOGGLE_SPLIT: toggle_split_shc = editor_settings.get_setting(TOGGLE_SPLIT)
-			TOGGLE_ZEN: toggle_zen_shc = editor_settings.get_setting(TOGGLE_ZEN)
+func _init_shortcuts() -> void:
+	_replace_old_default(Constants.TOGGLE_SPLIT, Constants.OLD_SPLIT_KEY)
+	for setting: StringName in Constants.SHORTCUT_DEFAULTS:
+		shortcuts[setting] = _ensure_shortcut(setting, Constants.SHORTCUT_DEFAULTS[setting])
 
-func get_current_script() -> Script:
-	var script_editor: ScriptEditor = EditorInterface.get_script_editor()
-	return script_editor.get_current_script()
-
-func goto_line(index: int) -> void:
-	var script_editor: ScriptEditor = EditorInterface.get_script_editor()
-	script_editor.goto_line(index)
-
-	var code_edit: CodeEdit = script_editor.get_current_editor().get_base_editor()
-	code_edit.set_caret_line(index)
-	code_edit.set_v_scroll(index)
-	code_edit.set_caret_column(code_edit.get_line(index).length())
-	code_edit.set_h_scroll(0)
-	code_edit.grab_focus()
-
-func navigate_on_list(event: InputEvent, list: ItemList, submit: Callable) -> void:
-	if (event.is_action_pressed(&"ui_text_submit")):
-		list.accept_event()
-
-		var index: int = get_list_index(list)
-		if (index == -1):
-			return
-
-		submit.call(index)
-		list.accept_event()
-	elif (event.is_action_pressed(&"ui_down", true)):
-		var index: int = get_list_index(list)
-		if (index == list.item_count - 1):
-			return
-
-		navigate_list(list, index, 1)
-	elif (event.is_action_pressed(&"ui_up", true)):
-		var index: int = get_list_index(list)
-		if (index <= 0):
-			return
-
-		navigate_list(list, index, -1)
-	elif (event.is_action_pressed(&"ui_page_down", true)):
-		var index: int = get_list_index(list)
-		if (index == list.item_count - 1):
-			return
-
-		navigate_list(list, index, 5)
-	elif (event.is_action_pressed(&"ui_page_up", true)):
-		var index: int = get_list_index(list)
-		if (index <= 0):
-			return
-
-		navigate_list(list, index, -5)
-	elif (event is InputEventKey && list.item_count > 0 && !list.is_anything_selected()):
-		list.select(0)
-
-func get_list_index(list: ItemList) -> int:
-	var items: PackedInt32Array = list.get_selected_items()
-
-	if (items.is_empty()):
-		return -1
-
-	return items[0]
-
-func navigate_list(list: ItemList, index: int, amount: int) -> void:
-	index = clampi(index + amount, 0, list.item_count - 1)
-
-	list.select(index)
-	list.ensure_current_is_visible()
-	list.accept_event()
-
-func init_quick_open_shortcuts() -> void:
-	var editor_settings: EditorSettings = EditorInterface.get_editor_settings()
-
-	if (!editor_settings.has_setting(OPEN_QUICK_SEARCH_POPUP)):
-		var shortcut: Shortcut = Shortcut.new()
-		var event: InputEventKey = InputEventKey.new()
-		event.device = -1
-		event.keycode = KEY_SHIFT
-		shortcut.events = [event]
-		editor_settings.set_setting(OPEN_QUICK_SEARCH_POPUP, shortcut)
-
-	if (!editor_settings.has_setting(OPEN_QUICK_SEARCH_POPUP_SCENES)):
-		var shortcut: Shortcut = Shortcut.new()
-		var event: InputEventKey = InputEventKey.new()
-		event.device = -1
-		event.command_or_control_autoremap = true
-		event.shift_pressed = true
-		event.keycode = KEY_F
-
-		shortcut.events = [event]
-		editor_settings.set_setting(OPEN_QUICK_SEARCH_POPUP_SCENES, shortcut)
-
-	if (!editor_settings.has_setting(OPEN_QUICK_SEARCH_POPUP_GDSCRIPTS)):
-		var shortcut: Shortcut = Shortcut.new()
-		var event: InputEventKey = InputEventKey.new()
-		event.device = -1
-		event.command_or_control_autoremap = true
-		event.shift_pressed = true
-		event.keycode = KEY_O
-
-		shortcut.events = [event]
-		editor_settings.set_setting(OPEN_QUICK_SEARCH_POPUP_GDSCRIPTS, shortcut)
-
-	if (!editor_settings.has_setting(OPEN_QUICK_SEARCH_POPUP_RESOURCES)):
-		var shortcut: Shortcut = Shortcut.new()
-		var event: InputEventKey = InputEventKey.new()
-		event.device = -1
-		event.command_or_control_autoremap = true
-		event.shift_pressed = true
-		event.keycode = KEY_R
-
-		shortcut.events = [event]
-		editor_settings.set_setting(OPEN_QUICK_SEARCH_POPUP_RESOURCES, shortcut)
-
-	if (!editor_settings.has_setting(TAB_CYCLE_FORWARD)):
-		var shortcut: Shortcut = Shortcut.new()
-		var event: InputEventKey = InputEventKey.new()
-		event.device = -1
-		event.keycode = KEY_TAB
-		event.ctrl_pressed = true
-
-		shortcut.events = [event]
-		editor_settings.set_setting(TAB_CYCLE_FORWARD, shortcut)
-
-	if (!editor_settings.has_setting(TAB_CYCLE_BACKWARD)):
-		var shortcut: Shortcut = Shortcut.new()
-		var event: InputEventKey = InputEventKey.new()
-		event.device = -1
-		event.keycode = KEY_TAB
-		event.shift_pressed = true
-		event.ctrl_pressed = true
-
-		shortcut.events = [event]
-		editor_settings.set_setting(TAB_CYCLE_BACKWARD, shortcut)
-
-	open_quick_search_popup_shc = editor_settings.get_setting(OPEN_QUICK_SEARCH_POPUP)
-	open_quick_search_popup_scenes_shc = editor_settings.get_setting(OPEN_QUICK_SEARCH_POPUP_SCENES)
-	open_quick_search_popup_gdscripts_shc = editor_settings.get_setting(OPEN_QUICK_SEARCH_POPUP_GDSCRIPTS)
-	open_quick_search_popup_resources_shc = editor_settings.get_setting(OPEN_QUICK_SEARCH_POPUP_RESOURCES)
-	tab_cycle_forward_shc = editor_settings.get_setting(TAB_CYCLE_FORWARD)
-	tab_cycle_backward_shc = editor_settings.get_setting(TAB_CYCLE_BACKWARD)
-
-	history_back_shc = ensure_shortcut(HISTORY_BACK, KEY_LEFT, true, false)
-	history_forward_shc = ensure_shortcut(HISTORY_FORWARD, KEY_RIGHT, true, false)
-	toggle_bookmark_shc = ensure_shortcut(TOGGLE_BOOKMARK, KEY_B, true, false)
-	next_bookmark_shc = ensure_shortcut(NEXT_BOOKMARK, KEY_N, true, false)
-	previous_bookmark_shc = ensure_shortcut(PREVIOUS_BOOKMARK, KEY_N, true, true)
-	find_usages_shc = ensure_shortcut(FIND_USAGES, KEY_F12, false, true)
-	toggle_pin_shc = ensure_shortcut(TOGGLE_PIN, KEY_P, true, false)
-	# Not VS Code's Ctrl+\: Godot already uses that for "Toggle Scripts Panel", and on many
-	# keyboard layouts backslash needs AltGr anyway. A briefly shipped Ctrl+\ default is replaced.
-	_replace_old_default(TOGGLE_SPLIT, KEY_BACKSLASH)
-	toggle_split_shc = ensure_shortcut(TOGGLE_SPLIT, KEY_S, true, false)
-	toggle_zen_shc = ensure_shortcut(TOGGLE_ZEN, KEY_Z, true, false)
-
-# Drops a stored shortcut that still has an old default key, so ensure_shortcut writes the new one.
+# Drops a stored shortcut that still has an old default key, so _ensure_shortcut writes the new one.
 func _replace_old_default(setting: StringName, old_keycode: Key) -> void:
 	var editor_settings: EditorSettings = EditorInterface.get_editor_settings()
 	if not editor_settings.has_setting(setting):
@@ -604,40 +414,30 @@ func _replace_old_default(setting: StringName, old_keycode: Key) -> void:
 	if shortcut and shortcut.events.size() == 1 and shortcut.events[0] is InputEventKey and shortcut.events[0].keycode == old_keycode:
 		editor_settings.erase(setting)
 
-## Gets the shortcut from editor settings, adding it with this default if it's not there yet.
-func ensure_shortcut(setting: StringName, keycode: Key, alt: bool, shift: bool, ctrl: bool = false) -> Shortcut:
+# Gets the shortcut from editor settings, adding it with its default if it's not there yet.
+func _ensure_shortcut(setting: StringName, keys: Dictionary) -> Shortcut:
 	var editor_settings: EditorSettings = EditorInterface.get_editor_settings()
-	if (!editor_settings.has_setting(setting)):
-		var shortcut: Shortcut = Shortcut.new()
+	if not editor_settings.has_setting(setting):
 		var event: InputEventKey = InputEventKey.new()
 		event.device = -1
-		event.keycode = keycode
-		event.alt_pressed = alt
-		event.shift_pressed = shift
-		event.command_or_control_autoremap = ctrl
+		event.keycode = keys[&"key"]
+		event.alt_pressed = keys.get(&"alt", false)
+		event.shift_pressed = keys.get(&"shift", false)
+		event.command_or_control_autoremap = keys.get(&"cmd", false)
+		# Setting ctrl_pressed is an error while autoremap is on.
+		if keys.get(&"ctrl", false):
+			event.ctrl_pressed = true
 
+		var shortcut: Shortcut = Shortcut.new()
 		shortcut.events = [event]
 		editor_settings.set_setting(setting, shortcut)
 	return editor_settings.get_setting(setting)
 
-func sync_quick_open_settings(changed_settings: PackedStringArray) -> void:
+func _sync_shortcuts(changed_settings: PackedStringArray) -> void:
 	for setting: String in changed_settings:
-		if (!setting.begins_with(QUICK_OPEN)):
-			continue
+		if shortcuts.has(StringName(setting)):
+			shortcuts[StringName(setting)] = EditorInterface.get_editor_settings().get_setting(setting)
 
-		match StringName(setting):
-			OPEN_QUICK_SEARCH_POPUP:
-				open_quick_search_popup_shc = EditorInterface.get_editor_settings().get_setting(OPEN_QUICK_SEARCH_POPUP)
-			OPEN_QUICK_SEARCH_POPUP_SCENES:
-				open_quick_search_popup_scenes_shc = EditorInterface.get_editor_settings().get_setting(OPEN_QUICK_SEARCH_POPUP_SCENES)
-			OPEN_QUICK_SEARCH_POPUP_GDSCRIPTS:
-				open_quick_search_popup_gdscripts_shc = EditorInterface.get_editor_settings().get_setting(OPEN_QUICK_SEARCH_POPUP_GDSCRIPTS)
-			OPEN_QUICK_SEARCH_POPUP_RESOURCES:
-				open_quick_search_popup_resources_shc = EditorInterface.get_editor_settings().get_setting(OPEN_QUICK_SEARCH_POPUP_RESOURCES)
-			TAB_CYCLE_FORWARD:
-				tab_cycle_forward_shc = EditorInterface.get_editor_settings().get_setting(TAB_CYCLE_FORWARD)
-			TAB_CYCLE_BACKWARD:
-				tab_cycle_backward_shc = EditorInterface.get_editor_settings().get_setting(TAB_CYCLE_BACKWARD)
 
 func open_quick_search_popup(category: QuickOpenPopup.Category = QuickOpenPopup.Category.ALL) -> void:
 	if (quick_open_popup != null && quick_open_popup.visible):
@@ -649,7 +449,7 @@ func open_quick_search_popup(category: QuickOpenPopup.Category = QuickOpenPopup.
 		quick_open_popup = QUICK_OPEN_SCENE.instantiate()
 		quick_open_popup.plugin = self
 		quick_open_popup.set_unparent_when_invisible(true)
-		pref_size = Vector2(700, 400) * EditorInterface.get_editor_scale()
+		pref_size = Constants.QUICK_OPEN_SIZE * EditorInterface.get_editor_scale()
 	else:
 		pref_size = quick_open_popup.size
 		var parent: Node = quick_open_popup.get_parent()
@@ -661,17 +461,7 @@ func open_quick_search_popup(category: QuickOpenPopup.Category = QuickOpenPopup.
 	quick_open_popup.position = center_rect.position
 	quick_open_popup.set_category(category)
 
-func get_center_editor_rect(pref_size: Vector2 = Vector2(500, 400)) -> Rect2i:
+func get_center_editor_rect(pref_size: Vector2) -> Rect2i:
 	var script_editor: ScriptEditor = EditorInterface.get_script_editor()
 	var position: Vector2 = script_editor.global_position + script_editor.size / 2 - pref_size / 2
 	return Rect2i(position, pref_size)
-
-# Missing nodes are reported once as a toast at startup, so no error here.
-static func find_or_null(arr: Array[Node], index: int = 0) -> Node:
-	if index >= arr.size():
-		return null
-	return arr[index]
-
-func load_rel(path: String) -> Variant:
-	var script_path: String = get_script().get_path().get_base_dir()
-	return load(script_path.path_join(path))

@@ -11,22 +11,10 @@ extends RefCounted
 ## machine, and never ends up in the repository.
 
 const ProjectFiles = preload("res://addons/quill-ide/plugs/project_files.gd")
-
-const META_SECTION: String = "quill_ide"
-const PINNED_KEY: String = "pinned_tabs"
-const GROUPS_KEY: String = "tab_groups"
-const SESSIONS_KEY: String = "sessions"
-const BRANCH_SESSION_PREFIX: String = "branch: "
-
-const MENU_NAME: StringName = &"QuillTabsMenu"
-const DIALOG_NAME: StringName = &"QuillTabsNameDialog"
+const Constants = preload("res://addons/quill-ide/plugs/constants.gd")
+const UiUtils = preload("res://addons/quill-ide/plugs/ui_utils.gd")
 
 enum Item { SHOW_ALL = 1, TOGGLE_PIN, ADD_TO_GROUP, REMOVE_FROM_GROUP, DELETE_GROUP, OPEN_SPLIT, SAVE_SESSION }
-# Filter entries and session entries get ids from these ranges.
-const FILTER_BASE: int = 1000
-const LOAD_BASE: int = 2000
-const DELETE_SESSION_BASE: int = 3000
-
 ## "Open Current Tab in Split View"; the plugin passes it on to the split view.
 signal split_requested(path: String)
 
@@ -55,9 +43,9 @@ func init(tab_mgr: TabManager, settings_mgr: QuillSettingsManager):
 	tab_manager = tab_mgr
 	settings_manager = settings_mgr
 	container = tab_manager.scripts_tab_container
-	pinned = _load_meta(PINNED_KEY, PackedStringArray())
-	groups = _load_meta(GROUPS_KEY, {})
-	sessions = _load_meta(SESSIONS_KEY, {})
+	pinned = _load_meta(Constants.PINNED_KEY, PackedStringArray())
+	groups = _load_meta(Constants.GROUPS_KEY, {})
+	sessions = _load_meta(Constants.SESSIONS_KEY, {})
 	pin_icon = EditorInterface.get_editor_theme().get_icon(&"Pin", &"EditorIcons")
 
 	tab_manager.is_pinned = func(path: String) -> bool: return pinned.has(path)
@@ -67,12 +55,12 @@ func init(tab_mgr: TabManager, settings_mgr: QuillSettingsManager):
 	# A dead instance may have left its menu and dialog behind (older versions put the menu in the
 	# tab container itself).
 	var base_control: Control = EditorInterface.get_base_control()
-	_free_named(container, MENU_NAME)
-	_free_named(base_control, MENU_NAME)
-	_free_named(base_control, DIALOG_NAME)
+	UiUtils.free_named(container, Constants.TABS_MENU_NAME)
+	UiUtils.free_named(base_control, Constants.TABS_MENU_NAME)
+	UiUtils.free_named(base_control, Constants.TABS_DIALOG_NAME)
 
 	menu = PopupMenu.new()
-	menu.name = MENU_NAME
+	menu.name = Constants.TABS_MENU_NAME
 	menu.about_to_popup.connect(_rebuild_menu)
 	menu.id_pressed.connect(_on_menu_id_pressed)
 	load_menu = PopupMenu.new()
@@ -90,7 +78,7 @@ func init(tab_mgr: TabManager, settings_mgr: QuillSettingsManager):
 	container.set_popup(menu)
 
 	name_dialog = AcceptDialog.new()
-	name_dialog.name = DIALOG_NAME
+	name_dialog.name = Constants.TABS_DIALOG_NAME
 	name_edit = LineEdit.new()
 	name_dialog.add_child(name_edit)
 	name_dialog.register_text_enter(name_edit)
@@ -138,7 +126,7 @@ func toggle_pin_current():
 		pinned.remove_at(pinned.find(path))
 	else:
 		pinned.append(path)
-	_save_meta(PINNED_KEY, pinned)
+	_save_meta(Constants.PINNED_KEY, pinned)
 	tab_manager.update_tabs()
 
 # The pin button on a pinned tab unpins it.
@@ -146,7 +134,7 @@ func _on_tab_button_pressed(index: int):
 	var script: Script = tab_manager.get_tab_scripts().get(index)
 	if script and pinned.has(script.resource_path):
 		pinned.remove_at(pinned.find(script.resource_path))
-		_save_meta(PINNED_KEY, pinned)
+		_save_meta(Constants.PINNED_KEY, pinned)
 		tab_manager.update_tabs()
 #endregion
 
@@ -168,11 +156,11 @@ func _on_tabs_updated(tab_scripts: Dictionary):
 func _matches_filter(path: String) -> bool:
 	if filter.is_empty() or path.is_empty():
 		return true
-	if filter.begins_with("group:"):
-		var members: PackedStringArray = groups.get(filter.trim_prefix("group:"), PackedStringArray())
+	if filter.begins_with(Constants.GROUP_FILTER_PREFIX):
+		var members: PackedStringArray = groups.get(filter.trim_prefix(Constants.GROUP_FILTER_PREFIX), PackedStringArray())
 		return members.has(path)
-	if filter.begins_with("folder:"):
-		return path.get_base_dir() == filter.trim_prefix("folder:")
+	if filter.begins_with(Constants.FOLDER_FILTER_PREFIX):
+		return path.get_base_dir() == filter.trim_prefix(Constants.FOLDER_FILTER_PREFIX)
 	return true
 
 #region Menu
@@ -188,19 +176,19 @@ func _rebuild_menu():
 	if not group_names.is_empty():
 		menu.add_separator("Groups")
 		for group_name: String in group_names:
-			_add_filter_item("group:" + group_name, group_name)
+			_add_filter_item(Constants.GROUP_FILTER_PREFIX + group_name, group_name)
 
 	# Folders are automatic: one entry per folder that has an open script.
 	var folders: PackedStringArray = []
 	for script: Script in EditorInterface.get_script_editor().get_open_scripts():
 		var dir: String = script.resource_path.get_base_dir()
-		if not script.resource_path.contains("::") and not folders.has(dir):
+		if not script.resource_path.contains(Constants.SUB_RESOURCE_MARKER) and not folders.has(dir):
 			folders.append(dir)
 	folders.sort()
 	if folders.size() > 1:
 		menu.add_separator("Folders")
 		for dir: String in folders:
-			_add_filter_item("folder:" + dir, dir.trim_prefix("res://") if dir != "res://" else "res://")
+			_add_filter_item(Constants.FOLDER_FILTER_PREFIX + dir, dir.trim_prefix("res://") if dir != "res://" else "res://")
 
 	var current: String = _current_path()
 	if not current.is_empty():
@@ -210,8 +198,8 @@ func _rebuild_menu():
 		if not _groups_containing(current).is_empty():
 			menu.add_item("Remove from Group", Item.REMOVE_FROM_GROUP)
 		menu.add_item("Open in Split View", Item.OPEN_SPLIT)
-	if filter.begins_with("group:"):
-		menu.add_item("Delete Group \"%s\"" % filter.trim_prefix("group:"), Item.DELETE_GROUP)
+	if filter.begins_with(Constants.GROUP_FILTER_PREFIX):
+		menu.add_item("Delete Group \"%s\"" % filter.trim_prefix(Constants.GROUP_FILTER_PREFIX), Item.DELETE_GROUP)
 
 	menu.add_separator("Sessions")
 	menu.add_item("Save Session...", Item.SAVE_SESSION)
@@ -220,14 +208,14 @@ func _rebuild_menu():
 	session_names = PackedStringArray(sessions.keys())
 	session_names.sort()
 	for i: int in session_names.size():
-		load_menu.add_item(session_names[i], LOAD_BASE + i)
-		delete_menu.add_item(session_names[i], DELETE_SESSION_BASE + i)
+		load_menu.add_item(session_names[i], Constants.LOAD_ID_BASE + i)
+		delete_menu.add_item(session_names[i], Constants.DELETE_SESSION_ID_BASE + i)
 	if not session_names.is_empty():
 		_add_submenu("Load Session", load_menu)
 		_add_submenu("Delete Session", delete_menu)
 
 func _add_filter_item(entry: String, label: String):
-	var id: int = FILTER_BASE + filter_entries.size()
+	var id: int = Constants.FILTER_ID_BASE + filter_entries.size()
 	filter_entries.append(entry)
 	menu.add_radio_check_item(label, id)
 	menu.set_item_checked(menu.get_item_index(id), filter == entry)
@@ -241,8 +229,8 @@ func _add_submenu(label: String, submenu: PopupMenu):
 
 func _on_menu_id_pressed(id: int):
 	var current: String = _current_path()
-	if id >= FILTER_BASE and id < FILTER_BASE + filter_entries.size():
-		filter = filter_entries[id - FILTER_BASE]
+	if id >= Constants.FILTER_ID_BASE and id < Constants.FILTER_ID_BASE + filter_entries.size():
+		filter = filter_entries[id - Constants.FILTER_ID_BASE]
 	else:
 		match id:
 			Item.SHOW_ALL:
@@ -250,17 +238,17 @@ func _on_menu_id_pressed(id: int):
 			Item.TOGGLE_PIN:
 				toggle_pin_current()
 			Item.ADD_TO_GROUP:
-				var suggestion: String = filter.trim_prefix("group:") if filter.begins_with("group:") else ""
+				var suggestion: String = filter.trim_prefix(Constants.GROUP_FILTER_PREFIX) if filter.begins_with(Constants.GROUP_FILTER_PREFIX) else ""
 				_ask_name("Add to Group", "Group name (new or existing)", suggestion, func(group_name: String):
 					var members: PackedStringArray = groups.get(group_name, PackedStringArray())
 					if not members.has(current):
 						members.append(current)
 					groups[group_name] = members
-					_save_meta(GROUPS_KEY, groups)
+					_save_meta(Constants.GROUPS_KEY, groups)
 					tab_manager.update_tabs())
 			Item.REMOVE_FROM_GROUP:
 				# From the group being shown, or from every group if showing all.
-				var targets: Array = [filter.trim_prefix("group:")] if filter.begins_with("group:") else _groups_containing(current)
+				var targets: Array = [filter.trim_prefix(Constants.GROUP_FILTER_PREFIX)] if filter.begins_with(Constants.GROUP_FILTER_PREFIX) else _groups_containing(current)
 				for group_name: String in targets:
 					var members: PackedStringArray = groups.get(group_name, PackedStringArray())
 					if members.has(current):
@@ -269,30 +257,30 @@ func _on_menu_id_pressed(id: int):
 						groups.erase(group_name)
 					else:
 						groups[group_name] = members
-				if filter.begins_with("group:") and not groups.has(filter.trim_prefix("group:")):
+				if filter.begins_with(Constants.GROUP_FILTER_PREFIX) and not groups.has(filter.trim_prefix(Constants.GROUP_FILTER_PREFIX)):
 					filter = ""
-				_save_meta(GROUPS_KEY, groups)
+				_save_meta(Constants.GROUPS_KEY, groups)
 			Item.DELETE_GROUP:
-				groups.erase(filter.trim_prefix("group:"))
+				groups.erase(filter.trim_prefix(Constants.GROUP_FILTER_PREFIX))
 				filter = ""
-				_save_meta(GROUPS_KEY, groups)
+				_save_meta(Constants.GROUPS_KEY, groups)
 			Item.OPEN_SPLIT:
 				# After the menu is done with this click: opening the split moves the tabs around.
 				split_requested.emit.call_deferred(current)
 			Item.SAVE_SESSION:
 				_ask_name("Save Session", "Session name", "", func(session_name: String):
 					sessions[session_name] = _capture_session()
-					_save_meta(SESSIONS_KEY, sessions))
+					_save_meta(Constants.SESSIONS_KEY, sessions))
 	tab_manager.update_tabs()
 
 func _on_session_id_pressed(id: int):
-	if id >= DELETE_SESSION_BASE:
-		var index: int = id - DELETE_SESSION_BASE
+	if id >= Constants.DELETE_SESSION_ID_BASE:
+		var index: int = id - Constants.DELETE_SESSION_ID_BASE
 		if index < session_names.size():
 			sessions.erase(session_names[index])
-			_save_meta(SESSIONS_KEY, sessions)
-	elif id >= LOAD_BASE:
-		var index: int = id - LOAD_BASE
+			_save_meta(Constants.SESSIONS_KEY, sessions)
+	elif id >= Constants.LOAD_ID_BASE:
+		var index: int = id - Constants.LOAD_ID_BASE
 		if index < session_names.size():
 			load_session(session_names[index])
 
@@ -309,7 +297,7 @@ func _capture_session() -> Dictionary:
 	var scripts: PackedStringArray = []
 	for script: Script in EditorInterface.get_script_editor().get_open_scripts():
 		# Built-in scripts can't be reopened on their own, so they aren't saved.
-		if not script.resource_path.is_empty() and not script.resource_path.contains("::"):
+		if not script.resource_path.is_empty() and not script.resource_path.contains(Constants.SUB_RESOURCE_MARKER):
 			scripts.append(script.resource_path)
 	return { "scripts": scripts, "current": _current_path() }
 
@@ -349,17 +337,17 @@ func check_branch():
 	current_branch = branch
 	if not settings_manager.session_per_branch or previous.is_empty():
 		return
-	sessions[BRANCH_SESSION_PREFIX + previous] = _capture_session()
-	_save_meta(SESSIONS_KEY, sessions)
-	if sessions.has(BRANCH_SESSION_PREFIX + branch):
-		load_session(BRANCH_SESSION_PREFIX + branch)
+	sessions[Constants.BRANCH_SESSION_PREFIX + previous] = _capture_session()
+	_save_meta(Constants.SESSIONS_KEY, sessions)
+	if sessions.has(Constants.BRANCH_SESSION_PREFIX + branch):
+		load_session(Constants.BRANCH_SESSION_PREFIX + branch)
 		ProjectFiles.toast("Switched to branch '%s': reopened the scripts you had open there." % branch)
 
 # The branch name from .git/HEAD in the project folder or up to three folders above it.
 # Empty when there's no repository or HEAD is detached.
 func _read_branch() -> String:
 	var dir: String = ProjectSettings.globalize_path("res://").trim_suffix("/")
-	for i: int in 4:
+	for i: int in Constants.GIT_SEARCH_DEPTH:
 		var head: String = dir.path_join(".git/HEAD")
 		if FileAccess.file_exists(head):
 			var text: String = FileAccess.get_file_as_string(head).strip_edges()
@@ -376,7 +364,7 @@ func _ask_name(title: String, placeholder: String, initial: String, action: Call
 	name_dialog.title = title
 	name_edit.placeholder_text = placeholder
 	name_edit.text = initial
-	name_dialog.popup_centered(Vector2i(Vector2(320, 0) * EditorInterface.get_editor_scale()))
+	name_dialog.popup_centered(Vector2i(Constants.TEXT_DIALOG_SIZE * EditorInterface.get_editor_scale()))
 	name_edit.select_all()
 	name_edit.grab_focus.call_deferred()
 
@@ -387,20 +375,14 @@ func _on_name_confirmed():
 
 func _current_path() -> String:
 	var script: Script = EditorInterface.get_script_editor().get_current_script()
-	if not script or script.resource_path.contains("::"):
+	if not script or script.resource_path.contains(Constants.SUB_RESOURCE_MARKER):
 		return ""
 	return script.resource_path
 
 func _load_meta(key: String, default_value: Variant) -> Variant:
-	var value: Variant = EditorInterface.get_editor_settings().get_project_metadata(META_SECTION, key, default_value)
+	var value: Variant = EditorInterface.get_editor_settings().get_project_metadata(Constants.PROJECT_METADATA_SECTION, key, default_value)
 	# Our own copy, so EditorSettings sees a change when we save it back.
 	return value.duplicate(true) if value is Dictionary else value.duplicate()
 
 func _save_meta(key: String, value: Variant):
-	EditorInterface.get_editor_settings().set_project_metadata(META_SECTION, key, value.duplicate(true) if value is Dictionary else value.duplicate())
-
-static func _free_named(parent: Node, node_name: StringName):
-	var stale: Node = parent.get_node_or_null(NodePath(node_name))
-	if stale:
-		parent.remove_child(stale)
-		stale.queue_free()
+	EditorInterface.get_editor_settings().set_project_metadata(Constants.PROJECT_METADATA_SECTION, key, value.duplicate(true) if value is Dictionary else value.duplicate())
