@@ -2,6 +2,7 @@
 class_name QuillSettingsManager
 
 const Constants = preload("res://addons/quill-ide/plugs/constants.gd")
+const UiUtils = preload("res://addons/quill-ide/plugs/ui_utils.gd")
 
 # Setting path -> the property that mirrors it. The order is the order they're first written in.
 const GENERAL_PROPERTIES: Dictionary[StringName, StringName] = {
@@ -159,13 +160,30 @@ func _persist_collapsed_categories():
 	get_editor_settings().set_setting(Constants.OUTLINE_COLLAPSED, collapsed_categories)
 	suppress_settings_sync = false
 
+## Bookmarks are per project. Older versions kept one list for every project in the editor
+## settings; the first run here copies the entries whose file exists in this project. That old list
+## is left alone, for the other projects to take theirs from.
 func load_bookmarks() -> Array:
 	var editor_settings: EditorSettings = get_editor_settings()
+	var stored: Variant = editor_settings.get_project_metadata(Constants.PROJECT_METADATA_SECTION, Constants.BOOKMARKS_KEY, false)
+	if stored is Array:
+		return stored.duplicate(true)
+	var migrated: Array = []
 	if editor_settings.has_setting(Constants.OUTLINE_BOOKMARKS):
-		return editor_settings.get_setting(Constants.OUTLINE_BOOKMARKS).duplicate(true)
-	else:
-		editor_settings.set_setting(Constants.OUTLINE_BOOKMARKS, [])
-		return []
+		for bookmark: Variant in editor_settings.get_setting(Constants.OUTLINE_BOOKMARKS):
+			if not bookmark is Dictionary:
+				continue
+			var file: String = String(bookmark.get("script_path", "")).get_slice(Constants.SUB_RESOURCE_MARKER, 0)
+			if FileAccess.file_exists(file):
+				migrated.append(bookmark.duplicate(true))
+	editor_settings.set_project_metadata(Constants.PROJECT_METADATA_SECTION, Constants.BOOKMARKS_KEY, migrated.duplicate(true))
+	return migrated
+
+## A file or folder (ending in "/") was renamed or moved.
+func rename_path(old_path: String, new_path: String) -> void:
+	for bookmark: Dictionary in bookmarks:
+		bookmark[&"script_path"] = UiUtils.moved_path(bookmark[&"script_path"], old_path, new_path)
+	_persist_bookmarks()
 
 func add_bookmark(script_path: String, name: String, type: StringName, modifier: StringName) -> void:
 	if is_bookmarked(script_path, name):
@@ -219,7 +237,7 @@ func clear_all_bookmarks() -> void:
 
 func _persist_bookmarks() -> void:
 	suppress_settings_sync = true
-	get_editor_settings().set_setting(Constants.OUTLINE_BOOKMARKS, bookmarks.duplicate(true))
+	get_editor_settings().set_project_metadata(Constants.PROJECT_METADATA_SECTION, Constants.BOOKMARKS_KEY, bookmarks.duplicate(true))
 	suppress_settings_sync = false
 
 func is_sorted() -> bool:

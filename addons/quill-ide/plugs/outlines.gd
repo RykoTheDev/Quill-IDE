@@ -554,35 +554,37 @@ func get_category_order(category_name: StringName) -> int:
 func get_category_collapsed_state(category_name: StringName) -> bool:
 	return settings_manager.collapsed_categories.has(category_name)
 
-# We only know a member's name, not its line, so search the source for its declaration.
-# Plain text match on purpose; it's good enough and doesn't need the parser.
+# We only know a member's name, not its line, so look its declaration up in the current text.
 func find_and_goto_line(name: String, type: StringName, modifier: StringName, script: Script) -> void:
 	if not script:
 		return
+	var index: int = find_declaration_line(_current_lines(script), name, type, modifier)
+	if index == -1:
+		push_error("%s %s not found in source code" % [type, name])
+		return
+	goto_line(index)
 
-	var with_text: String = type + " " + name
-	if type == &"func":
-		with_text += "("
+# What's in the editor right now; script.source_code lags behind typing.
+func _current_lines(script: Script) -> PackedStringArray:
+	var code_edit: CodeEdit = UiUtils.code_edit_for(script.resource_path) if Engine.is_editor_hint() else null
+	return (code_edit.text if code_edit else script.source_code).split("\n")
 
-	var lines: PackedStringArray = script.get_source_code().split("\n")
-	var index: int = 0
-	for line in lines:
-		if line.begins_with(with_text) or (type == &"func" and line.begins_with("static " + with_text)):
-			goto_line(index)
-			return
-		if modifier != &"" and line.begins_with(modifier):
-			if line.begins_with(modifier + " " + with_text):
-				goto_line(index)
-				return
-			elif modifier == &"enum" and line.contains("enum " + name):
-				goto_line(index)
-				return
-		if type == &"var" and line.contains(with_text):
-			goto_line(index)
-			return
-		index += 1
-
-	push_error(with_text + " or " + modifier + " not found in source code")
+## 0-based line declaring a member, or -1. Names are matched whole, and the script's own members
+## come before anything local or nested.
+static func find_declaration_line(lines: PackedStringArray, name: String, type: StringName, modifier: StringName) -> int:
+	for symbol: Dictionary in SymbolParser.parse(lines):
+		if symbol[&"parent"] != -1 or symbol[&"name"] != name:
+			continue
+		var kind: StringName = symbol[&"kind"]
+		# The outline lists named enums with the constants.
+		if kind == type or (modifier == &"enum" and kind == SymbolParser.KIND_ENUM):
+			return symbol[&"line"]
+	# Not a declaration of its own (a member of an unnamed enum, say): the first whole-word mention.
+	var word: RegEx = RegEx.create_from_string("\\b" + name + "\\b")
+	for i: int in lines.size():
+		if word.search(lines[i].get_slice("#", 0)):
+			return i
+	return -1
 
 func scroll_to_outline_item():
 	var selected_item: TreeItem = outline_tree.get_selected()
@@ -723,10 +725,20 @@ static func _leading_whitespace(line: String) -> String:
 static func _block_start(code_edit: CodeEdit, line: int) -> int:
 	while line > 0:
 		var above: String = code_edit.get_line(line - 1).strip_edges()
-		if not (above.begins_with("@") or above.begins_with("##")):
+		if not (above.begins_with("##") or _is_member_annotation(above)):
 			break
 		line -= 1
 	return line
+
+# An annotation on a line of its own that applies to the member below it. "@export var a" is a
+# member of its own, and groups and file-level annotations don't belong to the next member.
+static func _is_member_annotation(stripped: String) -> bool:
+	if not stripped.begins_with("@") or SymbolParser.match_declaration(stripped):
+		return false
+	for other: String in ["@export_group", "@export_subgroup", "@export_category", "@tool", "@icon", "@static_unload"]:
+		if stripped.begins_with(other):
+			return false
+	return true
 
 # Splits off a trailing # comment, ignoring # inside strings. Returns [code, comment].
 static func _split_comment(line: String) -> PackedStringArray:
@@ -757,7 +769,10 @@ func _generate_getter_setter(name: String):
 	var parts: PackedStringArray = _split_comment(code_edit.get_line(line_index))
 	var code: String = parts[0].rstrip(" \t")
 	# Something indented under it already means accessors (or a multi-line value); don't touch.
-	if symbol[&"end_line"] != line_index or code.ends_with(":"):
+	# The second test catches one-line accessors: "var a := 1: set = set_a".
+	var accessor: RegEx = RegEx.create_from_string(":\\s*(get|set)\\s*=")
+	var strings: RegEx = RegEx.create_from_string("\"(\\\\.|[^\"\\\\])*\"|'(\\\\.|[^'\\\\])*'")
+	if symbol[&"end_line"] != line_index or code.ends_with(":") or accessor.search(strings.sub(code, "\"\"", true)):
 		ProjectFiles.toast("'%s' already has a getter/setter or spans several lines, so it was left alone." % name)
 		return
 
@@ -1365,18 +1380,13 @@ func _scroll_to_bottom():
 	if not script:
 		return
 
-	var lines: PackedStringArray = script.get_source_code().split("\n")
-	var last_index: int = lines.size() - 1
-
-	var editor_base: ScriptEditorBase = EditorInterface.get_script_editor().get_current_editor()
-	if not editor_base:
-		return
-	var code_edit: CodeEdit = editor_base.get_base_editor()
+	var code_edit: CodeEdit = UiUtils.current_code_edit()
 	if not code_edit:
 		return
+	var last_index: int = code_edit.get_line_count() - 1
 	code_edit.set_caret_line(last_index)
 	code_edit.set_v_scroll(last_index)
-	code_edit.set_caret_column(lines[last_index].length())
+	code_edit.set_caret_column(code_edit.get_line(last_index).length())
 	code_edit.set_h_scroll(0)
 	code_edit.grab_focus()
 

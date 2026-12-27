@@ -23,6 +23,15 @@ static func free_node(node: Node) -> void:
 static func free_named(parent: Node, node_name: StringName) -> void:
 	free_node(parent.get_node_or_null(NodePath(node_name)))
 
+## Where a stored path points after old_path (a file, or a folder ending in "/") became new_path.
+static func moved_path(path: String, old_path: String, new_path: String) -> String:
+	if old_path.ends_with("/"):
+		return new_path + path.trim_prefix(old_path) if path.begins_with(old_path) else path
+	# Built-in scripts are stored as "res://scene.tscn::GDScript_abc".
+	if path == old_path or path.begins_with(old_path + Constants.SUB_RESOURCE_MARKER):
+		return new_path + path.substr(old_path.length())
+	return path
+
 ## The CodeEdit of the script editor's current tab, or null.
 static func current_code_edit() -> CodeEdit:
 	var editor_base: ScriptEditorBase = EditorInterface.get_script_editor().get_current_editor()
@@ -38,6 +47,18 @@ static func open_script_editors() -> Array[ScriptEditorBase]:
 		if editor.get_class() != &"TextEditor":
 			result.append(editor)
 	return result
+
+## The main editor's CodeEdit for the script at this path, or null if it isn't open in a tab.
+## Pairs the open scripts with the open editors (text files have editors but aren't scripts).
+static func code_edit_for(script_path: String) -> CodeEdit:
+	var scripts: Array[Script] = EditorInterface.get_script_editor().get_open_scripts()
+	var editors: Array[ScriptEditorBase] = open_script_editors()
+	if editors.size() != scripts.size():
+		return null
+	for i: int in scripts.size():
+		if scripts[i].resource_path == script_path and editors[i].get_base_editor() is CodeEdit:
+			return editors[i].get_base_editor()
+	return null
 
 ## Arrow and page keys for a list that's driven from a filter box.
 ## accept_empty_submit: swallow Enter even when nothing is selected.

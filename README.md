@@ -44,7 +44,7 @@ Think of it as **Godot's Script Editor — but sleeker and way more customizable
 - ↔️ **Better right-click menu on tabs**  
   "Close Tabs to the Left / Right" and "Move Tab Left / Right", depending on where the tab sits.
 - 🪟 **Split view**  
-  `Alt+S` opens a second pane next to the editor. Same script: a live read-only mirror, so you can look at two parts of one file. Another script: fully editable with its own Save.
+  `Alt+Shift+V` opens a second pane next to the editor. Same script: a live read-only mirror, so you can look at two parts of one file. Another script: fully editable with its own Save.
 
 ### Navigation
 - 🗂️ **Script Outline Panel**  
@@ -56,11 +56,11 @@ Think of it as **Godot's Script Editor — but sleeker and way more customizable
 - 🔎 **Quick open, upgraded**  
   Recently opened files come first. Start the search with `@` to search functions, signals and classes across every script instead of file names.
 - 🔗 **Find Usages**  
-  `Shift+F12` (or right-click a member in the outline) lists every use across the project, including signal connections saved in `.tscn` files, which Godot's own search doesn't count.
+  `Alt+Shift+U` (or right-click a member in the outline) lists every use across the project, including signal connections saved in `.tscn` files, which Godot's own search doesn't count.
 - 🔖 **Bookmark Functions/Variables**
   - Ability to bookmark any function or variable from any script
   - Quick access and navigate to that specific function in the project
-  - Toggle with `Alt+B`, cycle with `Alt+N` / `Alt+Shift+N`, rename and reorder from the right-click menu
+  - Toggle with `Alt+B`, cycle with `Alt+M` / `Alt+Shift+M`, rename and reorder from the right-click menu
 - ✅ **TODO panel**  
   Every `TODO`, `FIXME`, `BUG`, `HACK`, `XXX` and `NOTE` comment in the project, under the bookmarks. Click to jump.
 
@@ -76,7 +76,7 @@ Think of it as **Godot's Script Editor — but sleeker and way more customizable
 
 ### General
 - 🧘 **Zen mode**  
-  `Alt+Z` hides everything but the code: docks, bottom panel, top bar, scene tabs, the script editor's menu bar, script list, outline, tabs and breadcrumbs, and (optionally) goes fullscreen. `Alt+Z` again puts it all back as it was.
+  `Alt+Shift+Z` hides everything but the code: docks, bottom panel, top bar, scene tabs, the script editor's menu bar, script list, outline, tabs and breadcrumbs, and (optionally) goes fullscreen. `Alt+Shift+Z` again puts it all back as it was.
 - 🎨 **Custom Styling**  
   Modern tab design with rounded corners, hover/focus effects, and editor-theme-aware colors.  
 - ⚡ **Better Workflow Integration**  
@@ -95,14 +95,14 @@ All of these can be changed in **Editor Settings → Quill**.
 | Action | Default |
 |---|---|
 | Quick open | Double-tap `Shift` |
-| Quick open: scenes / scripts / resources | `Ctrl+Shift+F` / `Ctrl+Shift+O` / `Ctrl+Shift+R` |
+| Quick open: scenes / scripts / resources | `Alt+Shift+T` / `Alt+Shift+G` / `Alt+Shift+R` |
 | Back / Forward | `Alt+←` / `Alt+→` (and mouse back/forward) |
 | Toggle bookmark on the member under the caret | `Alt+B` |
-| Next / previous bookmark | `Alt+N` / `Alt+Shift+N` |
-| Find usages of the word under the caret | `Shift+F12` |
+| Next / previous bookmark | `Alt+M` / `Alt+Shift+M` |
+| Find usages of the word under the caret | `Alt+Shift+U` |
 | Pin / unpin current tab | `Alt+P` |
-| Toggle split view | `Alt+S` |
-| Toggle Zen mode | `Alt+Z` |
+| Toggle split view | `Alt+Shift+V` |
+| Toggle Zen mode | `Alt+Shift+Z` |
 
 ---
 

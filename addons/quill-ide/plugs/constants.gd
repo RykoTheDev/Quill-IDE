@@ -125,27 +125,39 @@ const TOGGLE_SPLIT: StringName = NAVIGATION + &"toggle_split_view"
 const TOGGLE_ZEN: StringName = NAVIGATION + &"toggle_zen_mode"
 
 ## Default keys. "cmd" is Ctrl, or Cmd on macOS; "ctrl" is literally Ctrl everywhere.
-## Split view is not VS Code's Ctrl+\: Godot already uses that for "Toggle Scripts Panel", and on
-## many keyboard layouts backslash needs AltGr anyway.
+## These avoid Godot's own editor shortcuts. Alt+Left/Right are the exception, on purpose: history
+## takes over from Godot's script history.
 const SHORTCUT_DEFAULTS: Dictionary[StringName, Dictionary] = {
 	OPEN_QUICK_SEARCH_POPUP: { &"key": KEY_SHIFT },
-	OPEN_QUICK_SEARCH_POPUP_SCENES: { &"key": KEY_F, &"shift": true, &"cmd": true },
-	OPEN_QUICK_SEARCH_POPUP_GDSCRIPTS: { &"key": KEY_O, &"shift": true, &"cmd": true },
-	OPEN_QUICK_SEARCH_POPUP_RESOURCES: { &"key": KEY_R, &"shift": true, &"cmd": true },
+	OPEN_QUICK_SEARCH_POPUP_SCENES: { &"key": KEY_T, &"shift": true, &"alt": true },
+	OPEN_QUICK_SEARCH_POPUP_GDSCRIPTS: { &"key": KEY_G, &"shift": true, &"alt": true },
+	OPEN_QUICK_SEARCH_POPUP_RESOURCES: { &"key": KEY_R, &"shift": true, &"alt": true },
 	TAB_CYCLE_FORWARD: { &"key": KEY_TAB, &"ctrl": true },
 	TAB_CYCLE_BACKWARD: { &"key": KEY_TAB, &"shift": true, &"ctrl": true },
 	HISTORY_BACK: { &"key": KEY_LEFT, &"alt": true },
 	HISTORY_FORWARD: { &"key": KEY_RIGHT, &"alt": true },
 	TOGGLE_BOOKMARK: { &"key": KEY_B, &"alt": true },
-	NEXT_BOOKMARK: { &"key": KEY_N, &"alt": true },
-	PREVIOUS_BOOKMARK: { &"key": KEY_N, &"alt": true, &"shift": true },
-	FIND_USAGES: { &"key": KEY_F12, &"shift": true },
+	NEXT_BOOKMARK: { &"key": KEY_M, &"alt": true },
+	PREVIOUS_BOOKMARK: { &"key": KEY_M, &"alt": true, &"shift": true },
+	FIND_USAGES: { &"key": KEY_U, &"shift": true, &"alt": true },
 	TOGGLE_PIN: { &"key": KEY_P, &"alt": true },
-	TOGGLE_SPLIT: { &"key": KEY_S, &"alt": true },
-	TOGGLE_ZEN: { &"key": KEY_Z, &"alt": true },
+	TOGGLE_SPLIT: { &"key": KEY_V, &"shift": true, &"alt": true },
+	TOGGLE_ZEN: { &"key": KEY_Z, &"shift": true, &"alt": true },
 }
-## A briefly shipped split view default, replaced on startup.
-const OLD_SPLIT_KEY: Key = KEY_BACKSLASH
+## Earlier defaults that clashed with Godot. A stored shortcut still set to one of these is moved
+## to the new default, once. A key the user chose stays.
+const SHORTCUT_VERSION: StringName = SETTINGS_ROOT + &"_shortcut_version"
+const SHORTCUT_CURRENT_VERSION: int = 1
+const OLD_SHORTCUT_DEFAULTS: Dictionary[StringName, Array] = {
+	OPEN_QUICK_SEARCH_POPUP_SCENES: [{ &"key": KEY_F, &"shift": true, &"cmd": true }],
+	OPEN_QUICK_SEARCH_POPUP_GDSCRIPTS: [{ &"key": KEY_O, &"shift": true, &"cmd": true }],
+	OPEN_QUICK_SEARCH_POPUP_RESOURCES: [{ &"key": KEY_R, &"shift": true, &"cmd": true }],
+	NEXT_BOOKMARK: [{ &"key": KEY_N, &"alt": true }],
+	PREVIOUS_BOOKMARK: [{ &"key": KEY_N, &"alt": true, &"shift": true }],
+	FIND_USAGES: [{ &"key": KEY_F12, &"shift": true }],
+	TOGGLE_SPLIT: [{ &"key": KEY_S, &"alt": true }, { &"key": KEY_BACKSLASH, &"cmd": true }],
+	TOGGLE_ZEN: [{ &"key": KEY_Z, &"alt": true }],
+}
 
 ## Window for the second press of the quick open double tap.
 const DOUBLE_TAP_SECONDS: float = 0.4
@@ -249,6 +261,8 @@ const CLOSE_BELOW_TEXTS: PackedStringArray = ["Close Tabs Below"]
 const MOVE_UP_TEXTS: PackedStringArray = ["Move Document Up", "Move Up"]
 const MOVE_DOWN_TEXTS: PackedStringArray = ["Move Document Down", "Move Down"]
 
+## Project metadata key; OUTLINE_BOOKMARKS is the old list shared by every project.
+const BOOKMARKS_KEY: String = "bookmarks"
 const PINNED_KEY: String = "pinned_tabs"
 const GROUPS_KEY: String = "tab_groups"
 const SESSIONS_KEY: String = "sessions"
