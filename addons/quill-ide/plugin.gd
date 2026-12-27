@@ -14,6 +14,9 @@ const ProjectFiles = preload("res://addons/quill-ide/plugs/project_files.gd")
 const SymbolParser = preload("res://addons/quill-ide/plugs/symbol_parser.gd")
 const UsagesPopup = preload("res://addons/quill-ide/plugs/usages_popup.gd")
 const SmoothCaretManager = preload("res://addons/quill-ide/plugs/smooth_caret_manager.gd")
+const EditorOverlays = preload("res://addons/quill-ide/plugs/editor_overlays.gd")
+const PeekPopup = preload("res://addons/quill-ide/plugs/peek_popup.gd")
+const RenameDialog = preload("res://addons/quill-ide/plugs/rename_dialog.gd")
 const TabExtras = preload("res://addons/quill-ide/plugs/tab_extras.gd")
 const SplitView = preload("res://addons/quill-ide/plugs/split_view.gd")
 const ZenMode = preload("res://addons/quill-ide/plugs/zen_mode.gd")
@@ -31,6 +34,9 @@ var history_back_btn: Button
 var history_forward_btn: Button
 var usages_popup: UsagesPopup
 var smooth_caret_manager: SmoothCaretManager
+var editor_overlays: EditorOverlays
+var peek_popup: PeekPopup
+var rename_dialog: RenameDialog
 var tab_extras: TabExtras
 var split_view: SplitView
 var zen_mode: ZenMode
@@ -78,6 +84,7 @@ func _enter_tree() -> void:
 	if not tab_containers.is_empty():
 		split_view = SplitView.new()
 		split_view.init(tab_containers[0])
+		split_view.set_drag_to_split(settings_manager.drag_to_split)
 		script_fade = ScriptFade.new()
 		script_fade.init(tab_containers[0], settings_manager)
 	else:
@@ -117,6 +124,17 @@ func _enter_tree() -> void:
 	base_control.add_child(usages_popup)
 	if outline_manager:
 		outline_manager.find_usages_requested.connect(usages_popup.show_usages)
+
+	editor_overlays = EditorOverlays.new()
+	editor_overlays.init(settings_manager)
+
+	for stale_name: String in [Constants.PEEK_POPUP_NAME, Constants.RENAME_DIALOG_NAME]:
+		UiUtils.free_named(base_control, stale_name)
+	peek_popup = PeekPopup.new()
+	base_control.add_child(peek_popup)
+	rename_dialog = RenameDialog.new()
+	rename_dialog.split_view = split_view
+	base_control.add_child(rename_dialog)
 
 	navigation_history = NavigationHistory.new()
 	navigation_history.init()
@@ -166,6 +184,13 @@ func _exit_tree() -> void:
 	if indent_guidelines_manager:
 		indent_guidelines_manager.cleanup()
 		indent_guidelines_manager = null
+	if editor_overlays:
+		editor_overlays.cleanup()
+		editor_overlays = null
+	UiUtils.free_node(peek_popup)
+	UiUtils.free_node(rename_dialog)
+	peek_popup = null
+	rename_dialog = null
 	if smooth_caret_manager:
 		smooth_caret_manager.cleanup()
 		smooth_caret_manager = null
@@ -299,6 +324,12 @@ func _handle_navigation_input(event: InputEvent) -> void:
 		if tab_extras: tab_extras.toggle_pin_current()
 	elif matches(Constants.TOGGLE_SPLIT, event):
 		if split_view: split_view.toggle()
+	elif matches(Constants.LAST_EDIT, event) and settings_manager.last_edit_enabled:
+		if editor_overlays: editor_overlays.go_to_last_edit()
+	elif matches(Constants.PEEK_DEFINITION, event) and settings_manager.peek_enabled:
+		_peek_or_rename(false)
+	elif matches(Constants.RENAME_SYMBOL, event) and settings_manager.rename_enabled:
+		_peek_or_rename(true)
 	elif matches(Constants.TOGGLE_ZEN, event):
 		if zen_mode: zen_mode.toggle()
 	else:
@@ -344,6 +375,16 @@ func _find_usages_at_caret() -> void:
 	var script: Script = EditorInterface.get_script_editor().get_current_script()
 	usages_popup.show_usages(word, kind, script.resource_path if script else "")
 
+func _peek_or_rename(rename: bool) -> void:
+	var code_edit: CodeEdit = UiUtils.current_code_edit()
+	var script: Script = EditorInterface.get_script_editor().get_current_script()
+	if not code_edit or not script:
+		return
+	if rename:
+		rename_dialog.start(code_edit, script.resource_path)
+	else:
+		peek_popup.peek(code_edit, script.resource_path)
+
 func _add_history_buttons() -> void:
 	var editor_theme: Theme = EditorInterface.get_editor_theme()
 
@@ -380,6 +421,8 @@ func _on_resource_saved(resource: Resource) -> void:
 		tab_manager.on_script_saved(resource)
 	if outline_manager:
 		outline_manager.on_script_saved(resource)
+	if editor_overlays:
+		editor_overlays.refresh_markers.call_deferred()
 
 func _on_scene_changed(scene_root: Node) -> void:
 	if navigation_history and scene_root and not scene_root.scene_file_path.is_empty():
@@ -395,6 +438,9 @@ func _get_window_layout(configuration: ConfigFile) -> void:
 # Godot restores its own split offset around here, and that one assumes the outline is on
 # the left. So put ours back right after it.
 func _set_window_layout(configuration: ConfigFile) -> void:
+	# Called once Godot has restored its own tabs, which the split view needs.
+	if split_view:
+		split_view.restore.call_deferred(settings_manager.reopen_split)
 	if not outline_manager:
 		return
 	var width: int = configuration.get_value(Constants.LAYOUT_SECTION, Constants.LAYOUT_OUTLINE_WIDTH_KEY, 0)
@@ -434,6 +480,10 @@ func _on_settings_changed() -> void:
 		breadcrumb_bar.handle_settings_change()
 	if split_view:
 		split_view.handle_settings_change()
+		split_view.set_drag_to_split(settings_manager.drag_to_split)
+
+	if editor_overlays:
+		editor_overlays.handle_settings_change()
 
 	_sync_shortcuts(changed_settings)
 

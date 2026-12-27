@@ -18,11 +18,17 @@ extends RefCounted
 const ProjectFiles = preload("res://addons/quill-ide/plugs/project_files.gd")
 const Constants = preload("res://addons/quill-ide/plugs/constants.gd")
 const UiUtils = preload("res://addons/quill-ide/plugs/ui_utils.gd")
+const DropZone = preload("res://addons/quill-ide/plugs/drop_zone.gd")
 
 enum PaneMode { NONE, MIRROR, EDIT }
 
 var tab_container: TabContainer
-var split: HSplitContainer
+var split: SplitContainer
+# Pane below the code instead of beside it.
+var vertical: bool = false
+var drop_zones: Array[Control] = []
+# Set by cleanup(): no focus handling once the plugin is going away.
+var leaving: bool = false
 var pane: VBoxContainer
 var title_label: Label
 var save_btn: Button
@@ -46,8 +52,15 @@ func init(main_tab_container: TabContainer):
 	# A dead instance may have left the tabs wrapped in its split; unwrap them.
 	var parent: Node = tab_container.get_parent()
 	if parent and parent.name == Constants.SPLIT_NAME:
-		_unwrap(parent as HSplitContainer)
+		_unwrap(parent as SplitContainer)
 	UiUtils.free_named(EditorInterface.get_base_control(), Constants.SPLIT_CONFIRM_NAME)
+	for is_vertical: bool in [false, true]:
+		var zone: PanelContainer = DropZone.new()
+		zone.setup(tab_container, is_vertical)
+		UiUtils.free_named(EditorInterface.get_base_control(), zone.name)
+		zone.dropped.connect(_on_tab_dropped)
+		EditorInterface.get_base_control().add_child(zone)
+		drop_zones.append(zone)
 
 	var script_editor: ScriptEditor = EditorInterface.get_script_editor()
 	if not script_editor.editor_script_changed.is_connected(_on_main_script_changed):
@@ -64,6 +77,7 @@ func init(main_tab_container: TabContainer):
 
 # Safe to call more than once.
 func cleanup():
+	leaving = true
 	var script_editor: ScriptEditor = EditorInterface.get_script_editor()
 	if script_editor.editor_script_changed.is_connected(_on_main_script_changed):
 		script_editor.editor_script_changed.disconnect(_on_main_script_changed)
@@ -76,6 +90,12 @@ func cleanup():
 		var handler: Callable = _on_script_menu_id_pressed.bind(menu)
 		if menu.id_pressed.is_connected(handler):
 			menu.id_pressed.disconnect(handler)
+	# Quitting with "Don't Save" (or a disable that couldn't save) still keeps a copy.
+	if modified and mode == PaneMode.EDIT and is_instance_valid(code_edit):
+		_store(Constants.SPLIT_DRAFT_KEY, { "path": path, "text": code_edit.text })
+	for zone: Control in drop_zones:
+		UiUtils.free_node(zone)
+	drop_zones.clear()
 	# Don't save here: on quit Godot has already asked (and "Don't Save" must mean that).
 	# Disabling the plugin saves first, from EditorPlugin._disable_plugin().
 	if is_open():
@@ -131,6 +151,7 @@ func open(script_path: String):
 	modified = false
 	mode = PaneMode.NONE
 	_refresh_mode()
+	_remember_layout()
 	code_edit.grab_focus()
 
 ## Takes the pane away and puts the tabs back. With unsaved edits it asks first (Save / Don't Save
@@ -141,6 +162,7 @@ func close():
 	if modified:
 		_ask_before_closing()
 		return
+	_forget_layout()
 	_close_now()
 
 ## What to ask about before quitting, or "" if the pane has nothing unsaved.
@@ -197,7 +219,8 @@ func _build_layout():
 	var index: int = tab_container.get_index()
 	original_size_flags_horizontal = tab_container.size_flags_horizontal
 
-	split = HSplitContainer.new()
+	split = SplitContainer.new()
+	split.vertical = vertical
 	split.name = Constants.SPLIT_NAME
 	split.size_flags_horizontal = tab_container.size_flags_horizontal
 	split.size_flags_vertical = tab_container.size_flags_vertical
@@ -208,6 +231,7 @@ func _build_layout():
 	tab_container.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 
 	pane = VBoxContainer.new()
+	pane.name = Constants.SPLIT_PANE_NAME
 	pane.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	pane.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	split.add_child(pane)
@@ -224,6 +248,7 @@ func _build_layout():
 	if EditorInterface.has_method(&"popup_quick_open"):
 		_add_header_button(header, "Open...", "Show another script here", _pick_script)
 	_add_header_button(header, "Swap", "Swap with the script in the main editor", _swap)
+	_add_header_button(header, "Rotate", "Put the pane beside or below the code", func(): set_vertical(not vertical))
 	save_btn = _add_header_button(header, "Save", "Save this script (Ctrl+S in the pane)", save)
 	var close_btn: Button = _add_header_button(header, "", "Close split view", close)
 	close_btn.icon = EditorInterface.get_editor_theme().get_icon(&"Close", &"EditorIcons")
@@ -263,9 +288,10 @@ func _close_now():
 	# Hand the keyboard back to the main editor.
 	var main: CodeEdit = UiUtils.current_code_edit()
 	if main:
-		main.grab_focus.call_deferred()
+		if not leaving:
+			main.grab_focus.call_deferred()
 
-func _unwrap(old_split: HSplitContainer):
+func _unwrap(old_split: SplitContainer):
 	var host: Node = old_split.get_parent()
 	if host and is_instance_valid(tab_container) and tab_container.get_parent() == old_split:
 		var index: int = old_split.get_index()
@@ -443,12 +469,81 @@ func _update_header():
 	save_btn.disabled = not modified
 #endregion
 
+#region Remembered between editor runs
+## Reopens the pane as it was, with any edits that weren't saved.
+func restore(reopen: bool = true):
+	var draft: Dictionary = _load(Constants.SPLIT_DRAFT_KEY)
+	var layout: Dictionary = _load(Constants.SPLIT_LAYOUT_KEY)
+	var script_path: String = draft.get("path", layout.get("path", "") if reopen else "")
+	if is_open() or script_path.is_empty() or not ResourceLoader.exists(script_path):
+		return
+	vertical = layout.get("vertical", false)
+	open(script_path)
+	if draft.is_empty() or not is_open() or path != draft.get("path", ""):
+		return
+	var text: String = draft.get("text", "")
+	if mode == PaneMode.EDIT and text != code_edit.text:
+		code_edit.text = text
+		modified = true
+		_update_header()
+	elif mode == PaneMode.MIRROR and text != mirror_source.text:
+		# It's open in a tab, so the edits go there, as one step that can be undone.
+		var main: CodeEdit = mirror_source
+		main.begin_complex_operation()
+		main.select_all()
+		main.insert_text_at_caret(text)
+		main.end_complex_operation()
+	else:
+		_store(Constants.SPLIT_DRAFT_KEY, {})
+		return
+	_store(Constants.SPLIT_DRAFT_KEY, {})
+	ProjectFiles.toast("The split view had unsaved edits to %s; they're back, still unsaved." % script_path.get_file())
+
+func set_drag_to_split(value: bool):
+	for zone: Control in drop_zones:
+		zone.enabled = value
+
+func set_vertical(value: bool):
+	vertical = value
+	if is_open():
+		split.vertical = value
+		_remember_layout()
+		_refresh_tab_bar_layout()
+
+func _on_tab_dropped(tab_index: int, is_vertical: bool):
+	var editor: Control = tab_container.get_tab_control(tab_index)
+	var scripts: Array[Script] = EditorInterface.get_script_editor().get_open_scripts()
+	var editors: Array[ScriptEditorBase] = UiUtils.open_script_editors()
+	if editors.size() != scripts.size():
+		return
+	var found: int = editors.find(editor)
+	if found == -1:
+		ProjectFiles.toast("Only scripts can go in the split view.")
+		return
+	set_vertical(is_vertical)
+	open(scripts[found].resource_path)
+
+func _remember_layout():
+	if is_open() and not path.is_empty():
+		_store(Constants.SPLIT_LAYOUT_KEY, { "path": path, "vertical": vertical })
+
+func _forget_layout():
+	_store(Constants.SPLIT_LAYOUT_KEY, {})
+
+func _store(key: String, value: Dictionary):
+	EditorInterface.get_editor_settings().set_project_metadata(Constants.PROJECT_METADATA_SECTION, key, value)
+
+func _load(key: String) -> Dictionary:
+	return EditorInterface.get_editor_settings().get_project_metadata(Constants.PROJECT_METADATA_SECTION, key, {})
+#endregion
+
 #region Files moved or deleted
 func _on_file_moved(old_file: String, new_file: String):
 	if is_open() and old_file == path:
 		path = new_file
 		_remember_disk_state()
 		_update_header()
+		_remember_layout()
 
 func _on_file_removed(file: String):
 	if not is_open() or file != path:
@@ -458,6 +553,7 @@ func _on_file_removed(file: String):
 		ProjectFiles.toast("%s was deleted. The split pane still has your unsaved edits; copy them out before closing it." % file.get_file())
 		code_edit.editable = true
 		return
+	_forget_layout()
 	_close_now()
 #endregion
 
@@ -494,11 +590,13 @@ func _ask_before_closing():
 
 func _on_close_confirmed():
 	if save():
+		_forget_layout()
 		_close_now()
 
 func _on_close_custom_action(action: StringName):
 	if action == Constants.SPLIT_DISCARD_ACTION:
 		confirm_dialog.hide()
 		modified = false
+		_forget_layout()
 		_close_now()
 #endregion

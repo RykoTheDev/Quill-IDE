@@ -19,9 +19,20 @@ const GENERAL_PROPERTIES: Dictionary[StringName, StringName] = {
 	Constants.SCAN_ADDONS: &"scan_addons",
 	Constants.FADE_ON_SCRIPT_SWITCH: &"fade_on_script_switch",
 	Constants.SHOW_TODOS: &"show_todos",
+	Constants.SHOW_SCENE_USAGES: &"show_scene_usages",
 	Constants.SESSION_PER_BRANCH: &"session_per_branch",
 	Constants.SESSION_CLOSE_OTHERS: &"session_close_others",
 	Constants.ZEN_FULLSCREEN: &"zen_fullscreen",
+	Constants.STICKY_SCROLL: &"sticky_scroll",
+	Constants.GIT_MARKERS: &"git_markers",
+	Constants.RENAME_ENABLED: &"rename_enabled",
+	Constants.PEEK_ENABLED: &"peek_enabled",
+	Constants.LAST_EDIT_ENABLED: &"last_edit_enabled",
+	Constants.DRAG_TO_SPLIT: &"drag_to_split",
+	Constants.REOPEN_SPLIT: &"reopen_split",
+	Constants.USAGES_PREVIEW: &"usages_preview",
+	Constants.QUICK_PREFIXES: &"quick_prefixes",
+	Constants.QUICK_UNDERLINES: &"quick_underlines",
 }
 const CATEGORY_PROPERTIES: Dictionary[StringName, StringName] = {
 	Constants.SHOW_FUNCS: &"show_funcs",
@@ -47,6 +58,17 @@ var is_outline_follow_cursor: bool
 var scan_addons: bool
 var fade_on_script_switch: bool
 var show_todos: bool
+var show_scene_usages: bool
+var sticky_scroll: bool
+var git_markers: bool
+var rename_enabled: bool
+var peek_enabled: bool
+var last_edit_enabled: bool
+var drag_to_split: bool
+var reopen_split: bool
+var usages_preview: bool
+var quick_prefixes: bool
+var quick_underlines: bool
 var session_per_branch: bool
 var session_close_others: bool
 var zen_fullscreen: bool
