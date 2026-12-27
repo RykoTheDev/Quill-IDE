@@ -22,6 +22,8 @@ func setup(container: TabContainer, is_vertical: bool):
 	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	# Or the text's width would stretch a narrow zone over the split pane.
+	label.clip_text = true
 	add_child(label)
 	modulate.a = Constants.DROP_ZONE_ALPHA
 
@@ -40,8 +42,20 @@ func _notification(what: int):
 		# Deferred: reordering now makes Godot skip the other zone's notification.
 		move_to_front.call_deferred()
 		visible = true
+		queue_redraw()
 	elif what == NOTIFICATION_DRAG_END:
 		visible = false
+
+# A dashed outline marks where the tab can be dropped.
+func _draw():
+	var scale_factor: float = EditorInterface.get_editor_scale()
+	var width: float = Constants.DROP_OUTLINE_WIDTH * scale_factor
+	var dash: float = Constants.DROP_OUTLINE_DASH * scale_factor
+	var area: Rect2 = Rect2(Vector2.ZERO, size).grow(-Constants.DROP_OUTLINE_INSET * scale_factor)
+	var color: Color = get_theme_color("accent_color", "Editor")
+	var corners: PackedVector2Array = [area.position, Vector2(area.end.x, area.position.y), area.end, Vector2(area.position.x, area.end.y)]
+	for i: int in corners.size():
+		draw_dashed_line(corners[i], corners[(i + 1) % corners.size()], color, width, dash)
 
 # The tab index a drag carries, or -1 if it isn't one of the script tabs.
 func _tab_of(data: Variant) -> int:

@@ -353,6 +353,10 @@ const SPLIT_DRAFT_KEY: String = "split_draft"
 const DROP_ZONE_NAME: String = "QuillDropZone"
 const DROP_ZONE_SHARE: float = 0.25
 const DROP_ZONE_ALPHA: float = 0.7
+## Dashed outline of a drop zone, in unscaled pixels.
+const DROP_OUTLINE_WIDTH: float = 2.0
+const DROP_OUTLINE_DASH: float = 8.0
+const DROP_OUTLINE_INSET: float = 4.0
 const SPLIT_CONFIRM_NAME: StringName = &"QuillSplitCloseConfirm"
 const SPLIT_PANE_NAME: StringName = &"QuillSplitPane"
 const SPLIT_DISCARD_ACTION: StringName = &"discard"
