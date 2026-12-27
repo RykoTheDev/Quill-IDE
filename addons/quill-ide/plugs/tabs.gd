@@ -529,7 +529,7 @@ func _on_tab_rmb(tab_idx: int):
 # In the copy, Godot's items are passed back to Godot's menu as if clicked there, and ours never
 # reach it.
 #
-# Only English labels are recognised; with the editor in another language the copy is unchanged.
+# Godot's items are recognised by their shortcut, or by their English label.
 
 var godot_menu: PopupMenu
 var proxy_menu: PopupMenu
@@ -557,17 +557,18 @@ func _adapt_context_menu(tab_idx: int):
 
 	for i: int in popup.item_count:
 		var text: String = popup.get_item_text(i)
-		if Constants.CLOSE_BELOW_TEXTS.has(text):
+		var item_is: Callable = _is_command.bind(popup.get_item_shortcut(i))
+		if Constants.CLOSE_BELOW_TEXTS.has(text) or item_is.call("script_editor/close_tabs_below"):
 			if has_left:
 				proxy_menu.add_item("Close Tabs to the Left", Constants.CLOSE_TABS_LEFT_ID)
 			if has_right:
 				proxy_menu.add_item("Close Tabs to the Right", Constants.CLOSE_TABS_RIGHT_ID)
 			continue
-		if Constants.MOVE_UP_TEXTS.has(text):
+		if Constants.MOVE_UP_TEXTS.has(text) or item_is.call("script_editor/window_move_up"):
 			if tab_idx == 0:
 				continue
 			text = "Move Tab Left"
-		elif Constants.MOVE_DOWN_TEXTS.has(text):
+		elif Constants.MOVE_DOWN_TEXTS.has(text) or item_is.call("script_editor/window_move_down"):
 			if tab_idx == last_tab:
 				continue
 			text = "Move Tab Right"
@@ -578,6 +579,11 @@ func _adapt_context_menu(tab_idx: int):
 	popup.hide()
 	proxy_menu.reset_size()
 	proxy_menu.popup(Rect2i(at, Vector2i.ZERO))
+
+# Menu labels are translated, shortcuts are the same objects in every language.
+func _is_command(path: String, shortcut: Shortcut) -> bool:
+	var settings: EditorSettings = EditorInterface.get_editor_settings()
+	return shortcut != null and settings.has_method(&"get_shortcut") and settings.call(&"get_shortcut", path) == shortcut
 
 func _ensure_proxy_menu():
 	if is_instance_valid(proxy_menu):

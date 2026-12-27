@@ -64,7 +64,7 @@ func _ready() -> void:
 	file_system.filesystem_changed.connect(schedule_rebuild)
 
 	filter_txt.gui_input.connect(navigate_in_files_list)
-	filter_txt.placeholder_text = "Search files, or start with %s to search symbols" % Constants.SYMBOL_PREFIX
+	files_list.draw.connect(draw_match_underlines)
 
 func load_show_addons_setting() -> int:
 	if (plugin != null and plugin.has_meta(Constants.SHOW_ADDONS_META)):
@@ -155,6 +155,9 @@ func schedule_rebuild():
 func on_show():
 	search_option_btn.selected = load_show_addons_setting()
 	symbols_dirty = true
+	filter_txt.placeholder_text = "Search files   %s symbols" % Constants.SYMBOL_PREFIX
+	if (_setting(Constants.QUICK_PREFIXES)):
+		filter_txt.placeholder_text += "   %s TODOs   %s line" % [Constants.TODO_PREFIX, Constants.LINE_PREFIX]
 
 	if (is_rebuild_cache):
 		rebuild_cache()
@@ -253,6 +256,14 @@ func change_fill_files_list():
 func fill_files_list():
 	files_list.clear()
 
+	if (_setting(Constants.QUICK_PREFIXES) and filter_txt.text.begins_with(Constants.LINE_PREFIX)):
+		fill_line_item(filter_txt.text.substr(Constants.LINE_PREFIX.length()).strip_edges())
+		return
+
+	if (_setting(Constants.QUICK_PREFIXES) and filter_txt.text.begins_with(Constants.TODO_PREFIX)):
+		fill_todos_list(filter_txt.text.substr(Constants.TODO_PREFIX.length()).strip_edges())
+		return
+
 	if (filter_txt.text.begins_with(Constants.SYMBOL_PREFIX)):
 		fill_symbols_list(filter_txt.text.substr(Constants.SYMBOL_PREFIX.length()).strip_edges())
 		return
@@ -343,6 +354,100 @@ func sort_by_filter(file_data1: FileData, file_data2: FileData) -> bool:
 			return false
 
 	return name1 < name2
+
+#region Line, TODOs and match highlighting
+func fill_line_item(number: String):
+	var script: Script = EditorInterface.get_script_editor().get_current_script()
+	if (script == null or number.length() > 9 or not number.is_valid_int() or number.to_int() < 1):
+		return
+	files_list.add_item("Go to line %d in %s" % [number.to_int(), script.resource_path.get_file()])
+	files_list.set_item_metadata(0, { &"path": script.resource_path, &"line": number.to_int() - 1 })
+	files_list.select(0)
+
+func fill_todos_list(query: String):
+	var include_addons: bool = search_option_btn.get_selected_id() == 1
+	var tag_regex: RegEx = RegEx.create_from_string("#\\s*(%s)\\b:?\\s*(.*)$" % "|".join(Constants.TODO_TAG_COLORS.keys()))
+	for path: String in ProjectFiles.find_files(["gd"], include_addons):
+		var lines: PackedStringArray = ProjectFiles.read_lines(path)
+		for i: int in lines.size():
+			if (files_list.item_count >= Constants.MAX_SYMBOL_RESULTS):
+				return
+			if not lines[i].contains("#"):
+				continue
+			var result: RegExMatch = tag_regex.search(lines[i])
+			if (result == null):
+				continue
+			var label: String = "%s  %s" % [result.get_string(1), result.get_string(2).strip_edges()]
+			label += Constants.QUICK_OPEN_FOLDER_SEPARATOR + path.get_file() + ":" + str(i + 1)
+			if (not query.is_empty() and not query.is_subsequence_ofn(label)):
+				continue
+			files_list.add_item(label)
+			var index: int = files_list.item_count - 1
+			files_list.set_item_metadata(index, { &"path": path, &"line": i })
+			files_list.set_item_custom_fg_color(index, Constants.TODO_TAG_COLORS.get(result.get_string(1), Color.WHITE))
+			files_list.set_item_tooltip(index, "%s:%d" % [path, i + 1])
+
+# Which characters of the label the query landed on: a solid run if there is one, else letters in order.
+static func match_positions(label: String, query: String) -> PackedInt32Array:
+	var positions: PackedInt32Array = []
+	if (query.is_empty()):
+		return positions
+	var lower: String = label.to_lower()
+	var wanted: String = query.to_lower()
+	var start: int = lower.find(wanted)
+	if (start != -1):
+		for i: int in wanted.length():
+			positions.append(start + i)
+		return positions
+	var at: int = 0
+	for c: String in wanted:
+		at = lower.find(c, at)
+		if (at == -1):
+			return PackedInt32Array()
+		positions.append(at)
+		at += 1
+	return positions
+
+func _setting(path: StringName) -> bool:
+	return EditorInterface.get_editor_settings().get_setting(path)
+
+func typed_query() -> String:
+	var text: String = filter_txt.text
+	var prefixes: Array = [Constants.SYMBOL_PREFIX]
+	if (_setting(Constants.QUICK_PREFIXES)):
+		prefixes.append_array([Constants.TODO_PREFIX, Constants.LINE_PREFIX])
+	for prefix: String in prefixes:
+		if (text.begins_with(prefix)):
+			return "" if prefix == Constants.LINE_PREFIX else text.substr(prefix.length()).strip_edges()
+	return text
+
+# ItemList can't colour single letters, so the matched ones are underlined on top of it.
+func draw_match_underlines():
+	if (not _setting(Constants.QUICK_UNDERLINES)):
+		return
+	var query: String = typed_query()
+	if (query.is_empty()):
+		return
+	var font: Font = files_list.get_theme_font(&"font")
+	var font_size: int = files_list.get_theme_font_size(&"font_size")
+	var color: Color = files_list.get_theme_color(&"accent_color", &"Editor")
+	# get_item_rect() already includes the panel margin, not the scrolling.
+	var offset: Vector2 = -Vector2(files_list.get_h_scroll_bar().value, files_list.get_v_scroll_bar().value)
+	for i: int in files_list.item_count:
+		var rect: Rect2 = files_list.get_item_rect(i, false)
+		rect.position += offset
+		if (rect.end.y < 0 or rect.position.y > files_list.size.y):
+			continue
+		var left: float = rect.position.x + files_list.get_theme_constant(&"h_separation") / 2.0
+		if (files_list.get_item_icon(i) != null):
+			left += files_list.fixed_icon_size.x + files_list.get_theme_constant(&"icon_margin")
+		var label: String = files_list.get_item_text(i)
+		var baseline: float = rect.end.y - Constants.MATCH_UNDERLINE_HEIGHT
+		for at: int in match_positions(label, query):
+			var before: float = font.get_string_size(label.substr(0, at), HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x
+			var width: float = font.get_string_size(label.substr(at, 1), HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x
+			files_list.draw_rect(Rect2(left + before, baseline, width, Constants.MATCH_UNDERLINE_HEIGHT), color)
+#endregion
 
 #region Symbols
 func rebuild_symbols():

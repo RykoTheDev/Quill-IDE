@@ -2,6 +2,8 @@
 class_name OutlineManager
 
 const SymbolParser = preload("res://addons/quill-ide/plugs/symbol_parser.gd")
+const SceneUsagesPanel = preload("res://addons/quill-ide/plugs/scene_usages_panel.gd")
+const SceneFile = preload("res://addons/quill-ide/plugs/scene_file.gd")
 const ProjectFiles = preload("res://addons/quill-ide/plugs/project_files.gd")
 const MemberSorter = preload("res://addons/quill-ide/plugs/member_sorter.gd")
 const TodoPanel = preload("res://addons/quill-ide/plugs/todo_panel.gd")
@@ -151,6 +153,7 @@ func init(settings_mgr: QuillSettingsManager, icon_mgr: IconManager) -> bool:
 
 	_add_collapse_buttons()
 	_add_bookmarks_section()
+	_add_scene_usages_section()
 	_add_todo_section()
 	_add_scroll_buttons()
 
@@ -214,6 +217,7 @@ func cleanup():
 	UiUtils.free_node(collapse_button_container)
 	UiUtils.free_node(scroll_button_container)
 	UiUtils.free_node(todo_container)
+	UiUtils.free_node(scene_usages)
 
 	outline_tree = null
 	outline_root = null
@@ -228,6 +232,7 @@ func cleanup():
 	collapse_button_container = null
 	scroll_button_container = null
 	todo_container = null
+	scene_usages = null
 	outline_filter_txt = null
 	sort_btn = null
 	old_outline = null
@@ -244,6 +249,9 @@ func update_editor():
 	_update_bookmarks_ui()
 	if todo_container:
 		todo_container.refresh()
+	# Files changed: times alone can miss two writes within a second.
+	SceneFile.cache.clear()
+	refresh_scene_usages()
 
 func _on_editor_settings_changed():
 	if not settings_manager:
@@ -256,6 +264,7 @@ func _on_editor_settings_changed():
 	update_outline_cache()
 	update_outline()
 	_update_bookmarks_ui()
+	refresh_scene_usages()
 
 
 func _on_active_script_changed(script: Script):
@@ -263,6 +272,7 @@ func _on_active_script_changed(script: Script):
 		return
 	update_outline_cache()
 	update_outline()
+	refresh_scene_usages()
 
 ## Called by the plugin when a script is saved to disk (EditorPlugin.resource_saved).
 func on_script_saved(script: Script):
@@ -1296,6 +1306,8 @@ func _update_outline_ui_visibility():
 		bookmarks_container.visible = not hidden
 	if todo_container:
 		todo_container.visible = not hidden and settings_manager.show_todos
+	if scene_usages:
+		scene_usages.visible = not hidden and settings_manager.show_scene_usages
 	if scroll_button_container:
 		scroll_button_container.visible = not hidden
 	if outline_filter_txt:
@@ -1407,3 +1419,20 @@ class OutlineCache:
 	var properties: Array[String] = []
 	var funcs: Array[String] = []
 	var engine_funcs: Array[String] = []
+
+#region Scenes using this script
+var scene_usages: SceneUsagesPanel
+
+func _add_scene_usages_section():
+	var styles: Dictionary = _button_styles(Constants.HEADER_CORNER_RADIUS, Constants.HEADER_EXPAND_MARGIN)
+	scene_usages = SceneUsagesPanel.new()
+	scene_usages.init(styles[&"normal"], styles[&"hover"], styles[&"pressed"])
+	outline_parent.add_child(scene_usages)
+	refresh_scene_usages()
+
+func refresh_scene_usages():
+	if not scene_usages or not settings_manager.show_scene_usages:
+		return
+	var script: Script = EditorInterface.get_script_editor().get_current_script()
+	scene_usages.show_script(script.resource_path if script else "")
+#endregion

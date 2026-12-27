@@ -44,7 +44,7 @@ Think of it as **Godot's Script Editor — but sleeker and way more customizable
 - ↔️ **Better right-click menu on tabs**  
   "Close Tabs to the Left / Right" and "Move Tab Left / Right", depending on where the tab sits.
 - 🪟 **Split view**  
-  `Alt+Shift+V` opens a second pane next to the editor. Same script: a live read-only mirror, so you can look at two parts of one file. Another script: fully editable with its own Save.
+  `Alt+Shift+V` opens a second pane next to the editor, or drag a script tab onto the right or bottom edge of the code. **Rotate** puts the pane beside or below. The pane is back after a restart, along with any edits you hadn't saved. Same script as a tab: a live read-only mirror, so you can look at two parts of one file. Another script: fully editable with its own Save.
 
 ### Navigation
 - 🗂️ **Script Outline Panel**  
@@ -54,9 +54,17 @@ Think of it as **Godot's Script Editor — but sleeker and way more customizable
 - ⏪ **Back / Forward history**  
   `Alt+←` / `Alt+→` or your mouse's back/forward buttons jump between places you've been, across scripts.
 - 🔎 **Quick open, upgraded**  
-  Recently opened files come first. Start the search with `@` to search functions, signals and classes across every script instead of file names.
+  Recently opened files come first, and the letters you typed are underlined. Start with `@` to search functions, signals and classes across every script, `#` to search TODO comments, or `:42` to jump to line 42 of the current script.
 - 🔗 **Find Usages**  
-  `Alt+Shift+U` (or right-click a member in the outline) lists every use across the project, including signal connections saved in `.tscn` files, which Godot's own search doesn't count.
+  `Alt+Shift+U` (or right-click a member in the outline) lists every use across the project, grouped by file with a code preview, including signal connections saved in `.tscn` files, which Godot's own search doesn't count. Mentions inside strings are dimmed; tick **Comments** to include comments.
+- ✏️ **Rename across the project**
+  `Alt+Shift+E` lists the places a name is used in your script files, including `.tscn` signal connections and saved values of exported variables. Untick anything that shouldn't change, then rename. Strings, comments and doubtful matches start unticked. A local variable is renamed only inside its function. Open Rename again for **Undo last rename**. Renaming saves all open scripts and scenes.
+- 👀 **Peek definition**
+  `Alt+Shift+W` shows the declaration of the name under the caret in a popup, without leaving your place. `Esc` closes it.
+- 📍 **Go to last edit**
+  `Alt+Shift+N` jumps back to where you were last typing.
+- 🧩 **Scenes using this script**
+  A list in the outline column of the scenes and nodes that use the current script. Click one to open it.
 - 🔖 **Bookmark Functions/Variables**
   - Ability to bookmark any function or variable from any script
   - Quick access and navigate to that specific function in the project
@@ -65,10 +73,14 @@ Think of it as **Godot's Script Editor — but sleeker and way more customizable
   Every `TODO`, `FIXME`, `BUG`, `HACK`, `XXX` and `NOTE` comment in the project, under the bookmarks. Click to jump.
 
 ### Editing
+- 📎 **Sticky scroll**
+  The `class` / `func` / `if` / `for` lines you have scrolled past stay pinned at the top of the code. Click one to jump to it.
+- 🟩 **Git change markers**
+  Bars down the left edge show lines added (green), changed (blue) or deleted (red) since the last commit. Click a bar to revert that block or copy the committed lines. `Ctrl+Z` undoes a revert.
 - 🛠️ **Code generators** (right-click a member in the outline)  
   Generate a getter/setter, add an `@export_group` above an export, or add a doc comment stub with `[param]` lines.
 - 🔀 **Sort Script Members**  
-  Reorders the whole script to match your outline order (callbacks in lifecycle order). One Ctrl+Z undoes it, and it refuses rather than guesses when something can't be moved safely.
+  Reorders the whole script to match your outline order (callbacks in lifecycle order). Export groups stay with their exported variables. One Ctrl+Z undoes it, and it refuses rather than guesses when something can't be moved safely.
 - ✨ **Smooth caret**  
   VS Code style caret: glide, trail or ease-out motion, fading blink, and smooth scrolling when the caret jumps the view. Stays glued to the text while you type.
 - 📏 **Indent guides**  
@@ -103,6 +115,9 @@ All of these can be changed in **Editor Settings → Quill**.
 | Pin / unpin current tab | `Alt+P` |
 | Toggle split view | `Alt+Shift+V` |
 | Toggle Zen mode | `Alt+Shift+Z` |
+| Go to last edit | `Alt+Shift+N` |
+| Peek definition | `Alt+Shift+W` |
+| Rename across the project | `Alt+Shift+E` |
 
 ---
 
@@ -123,6 +138,10 @@ That’s it — your script editor now levels up! ⚡
 ## 🆕 What's new
 
 ### Added
+- An on/off switch in Editor Settings for every new feature (`Quill/Editor`, plus `show_scene_usages` under `Quill/Outline`).
+- Sticky scroll, git change markers, project-wide rename, peek definition, go to last edit, and a "scenes using this script" list.
+- Split view: drag a tab to split, pane below as well as beside, restored after a restart together with unsaved edits.
+- Quick open: `#` for TODOs, `:42` to go to a line, matched letters underlined.
 - Godot 4.8 support: the new outline panel (`DocumentOutline`) is detected alongside the old layout.
 - Breadcrumb bar, outline follows the caret.
 - Back/forward navigation history and recently opened files in quick open.
@@ -141,6 +160,9 @@ That’s it — your script editor now levels up! ⚡
 - One startup notice listing anything that couldn't hook into the editor, instead of error spam.
 
 ### Updated
+- Find Usages shows a code preview, dims mentions in strings and can include comments.
+- The tab right-click menu is adjusted in any editor language, not just English.
+- Sort Script Members keeps `@export_group` lines with the exported variables.
 - Outline on the right keeps a fixed width instead of stretching across the editor.
 - Tab names are read from the script each tab really edits (no more names swapping after closing a tab).
 - Tab and outline refresh, and stale-bookmark cleanup, now happen on save. The cleanup compares against the script's source, so hidden private members or a parse error can't delete valid bookmarks.
@@ -164,7 +186,8 @@ That’s it — your script editor now levels up! ⚡
 
 ### Limitations (by design)
 - **Split view** is a plain code editor: syntax highlighting, but no autocomplete or error checking. Godot doesn't let plugins create a second real script editor.
-- **Tab right-click menu** rewording only recognises the English editor labels; in other languages the menu stays as Godot builds it.
+- **Rename** matches by name, not by type, so check the list when two classes use the same name. It doesn't look inside scripts built into scenes. It doesn't update animation tracks or node names, and can't rename a `class_name`. Undo lasts until the editor closes.
+- **Git change markers** need `git` on your PATH and compare against the last commit. If git says it doesn't trust the folder's owner, the markers stay off and a notice shows the command to allow it.
 - **Smooth caret** steps aside for the block caret style and overtype (Insert) mode and shows Godot's own caret there.
 - **Signal connections in the outline** only show connections made in the editor; ones made with `.connect()` in code exist only while the game runs (Find Usages covers those).
 - **Zen mode** is toggled from the Script screen (like the other Quill shortcuts). Editor parts are found by their internal names, so anything a Godot version doesn't have is simply left as is.
@@ -180,8 +203,9 @@ All changes apply instantly without restarting the editor.
 | Section | What's there |
 |---|---|
 | `Quill/General` | Script list, tabs, minimalism, breadcrumbs, `scan_addons` (include `res://addons` in the TODO scan) |
-| `Quill/Outline` | Position, order, categories, `follow_cursor`, `show_todos` |
-| `Quill/Navigation` | Back/forward, bookmarks, find usages, pin tab, split view, Zen mode shortcuts |
+| `Quill/Editor` | On/off switches: `sticky_scroll`, `git_change_markers`, `rename_symbol`, `peek_definition`, `go_to_last_edit`, `drag_tab_to_split`, `reopen_split_view`, `find_usages_preview`, `quick_open_line_and_todo_search`, `quick_open_underline_matches` |
+| `Quill/Outline` | Position, order, categories, `follow_cursor`, `show_todos`, `show_scene_usages` |
+| `Quill/Navigation` | Back/forward, bookmarks, find usages, pin tab, split view, Zen mode, last edit, peek and rename shortcuts |
 | `Quill/QuickOpen` | Quick open shortcuts |
 | `Quill/IndentGuidelines` | Guides, rainbow mode, active width, `general/show_tab_markers`, fold marks |
 | `Quill/SmoothCaret` | `enabled`, mode, motion, durations, speed, blink style, smooth scroll |

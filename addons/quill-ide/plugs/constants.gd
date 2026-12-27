@@ -65,6 +65,7 @@ const OUTLINE_BOOKMARKS: StringName = OUTLINE + &"outline_bookmarks"
 const HIDE_OUTLINE_PANEL: StringName = OUTLINE + &"hide_outline_panel"
 const OUTLINE_FOLLOW_CURSOR: StringName = OUTLINE + &"follow_cursor"
 const SHOW_TODOS: StringName = OUTLINE + &"show_todos"
+const SHOW_SCENE_USAGES: StringName = OUTLINE + &"show_scene_usages"
 
 const SESSIONS: StringName = SETTINGS_ROOT + &"Sessions/"
 ## Save the open scripts when the git branch changes, and restore the new branch's set.
@@ -75,6 +76,23 @@ const SESSION_CLOSE_OTHERS: StringName = SESSIONS + &"close_others_on_load"
 const ZEN: StringName = SETTINGS_ROOT + &"Zen/"
 ## Zen mode also makes the editor window fullscreen (and puts it back on leaving).
 const ZEN_FULLSCREEN: StringName = ZEN + &"fullscreen"
+
+const EDITOR: StringName = SETTINGS_ROOT + &"Editor/"
+## Keep the func / class / if lines you scrolled past pinned at the top.
+const STICKY_SCROLL: StringName = EDITOR + &"sticky_scroll"
+## Mark lines changed since the last git commit.
+const GIT_MARKERS: StringName = EDITOR + &"git_change_markers"
+const RENAME_ENABLED: StringName = EDITOR + &"rename_symbol"
+const PEEK_ENABLED: StringName = EDITOR + &"peek_definition"
+const LAST_EDIT_ENABLED: StringName = EDITOR + &"go_to_last_edit"
+## Drag a script tab to the edge of the code to open it in the split view.
+const DRAG_TO_SPLIT: StringName = EDITOR + &"drag_tab_to_split"
+## Open the split view again after a restart. Unsaved edits come back either way.
+const REOPEN_SPLIT: StringName = EDITOR + &"reopen_split_view"
+const USAGES_PREVIEW: StringName = EDITOR + &"find_usages_preview"
+## ":42" goes to a line and "#" searches TODOs in quick open.
+const QUICK_PREFIXES: StringName = EDITOR + &"quick_open_line_and_todo_search"
+const QUICK_UNDERLINES: StringName = EDITOR + &"quick_open_underline_matches"
 
 ## Every on/off setting and its default.
 const SETTING_DEFAULTS: Dictionary[StringName, bool] = {
@@ -91,9 +109,20 @@ const SETTING_DEFAULTS: Dictionary[StringName, bool] = {
 	SCAN_ADDONS: false,
 	FADE_ON_SCRIPT_SWITCH: true,
 	SHOW_TODOS: true,
+	SHOW_SCENE_USAGES: true,
 	SESSION_PER_BRANCH: false,
 	SESSION_CLOSE_OTHERS: true,
 	ZEN_FULLSCREEN: true,
+	STICKY_SCROLL: true,
+	GIT_MARKERS: true,
+	RENAME_ENABLED: true,
+	PEEK_ENABLED: true,
+	LAST_EDIT_ENABLED: true,
+	DRAG_TO_SPLIT: true,
+	REOPEN_SPLIT: true,
+	USAGES_PREVIEW: true,
+	QUICK_PREFIXES: true,
+	QUICK_UNDERLINES: true,
 	SHOW_FUNCS: true,
 	SHOW_SIGNALS: true,
 	SHOW_CONSTANTS: true,
@@ -123,6 +152,9 @@ const FIND_USAGES: StringName = NAVIGATION + &"find_usages"
 const TOGGLE_PIN: StringName = NAVIGATION + &"toggle_pin_tab"
 const TOGGLE_SPLIT: StringName = NAVIGATION + &"toggle_split_view"
 const TOGGLE_ZEN: StringName = NAVIGATION + &"toggle_zen_mode"
+const LAST_EDIT: StringName = NAVIGATION + &"go_to_last_edit"
+const PEEK_DEFINITION: StringName = NAVIGATION + &"peek_definition"
+const RENAME_SYMBOL: StringName = NAVIGATION + &"rename_symbol"
 
 ## Default keys. "cmd" is Ctrl, or Cmd on macOS; "ctrl" is literally Ctrl everywhere.
 ## These avoid Godot's own editor shortcuts. Alt+Left/Right are the exception, on purpose: history
@@ -143,6 +175,9 @@ const SHORTCUT_DEFAULTS: Dictionary[StringName, Dictionary] = {
 	TOGGLE_PIN: { &"key": KEY_P, &"alt": true },
 	TOGGLE_SPLIT: { &"key": KEY_V, &"shift": true, &"alt": true },
 	TOGGLE_ZEN: { &"key": KEY_Z, &"shift": true, &"alt": true },
+	LAST_EDIT: { &"key": KEY_N, &"shift": true, &"alt": true },
+	PEEK_DEFINITION: { &"key": KEY_W, &"shift": true, &"alt": true },
+	RENAME_SYMBOL: { &"key": KEY_E, &"shift": true, &"alt": true },
 }
 ## Earlier defaults that clashed with Godot. A stored shortcut still set to one of these is moved
 ## to the new default, once. A key the user chose stays.
@@ -171,7 +206,9 @@ const SCRIPT_FADE_SECONDS: float = 0.12
 const LIST_PAGE_STEP: int = 5
 const QUICK_OPEN_SIZE: Vector2 = Vector2(700, 400)
 const USAGES_DIALOG_SIZE: Vector2 = Vector2(720, 420)
-const USAGES_TREE_MIN_SIZE: Vector2 = Vector2(0, 300)
+const USAGES_TREE_MIN_SIZE: Vector2 = Vector2(0, 200)
+const PREVIEW_MIN_SIZE: Vector2 = Vector2(0, 150)
+const DIMMED_RESULT_COLOR: Color = Color(1, 1, 1, 0.45)
 ## Height grows to fit.
 const TEXT_DIALOG_SIZE: Vector2 = Vector2(320, 0)
 ## EditorToaster.SEVERITY_WARNING, spelled out so older versions still parse the caller.
@@ -181,6 +218,9 @@ const TOAST_WARNING: int = 1
 #region Quick open
 ## Typing this first switches from files to symbols across all scripts.
 const SYMBOL_PREFIX: String = "@"
+const LINE_PREFIX: String = ":"
+const TODO_PREFIX: String = "#"
+const MATCH_UNDERLINE_HEIGHT: float = 2.0
 const MAX_SYMBOL_RESULTS: int = 200
 const QUICK_OPEN_FOLDER_SEPARATOR: String = " - "
 const RECENT_FILE_BG_ALPHA: float = 0.08
@@ -308,7 +348,13 @@ const TODO_TAG_COLORS: Dictionary[String, Color] = {
 
 #region Split view and zen mode
 const SPLIT_NAME: StringName = &"QuillSplitView"
+const SPLIT_LAYOUT_KEY: String = "split_view"
+const SPLIT_DRAFT_KEY: String = "split_draft"
+const DROP_ZONE_NAME: String = "QuillDropZone"
+const DROP_ZONE_SHARE: float = 0.25
+const DROP_ZONE_ALPHA: float = 0.7
 const SPLIT_CONFIRM_NAME: StringName = &"QuillSplitCloseConfirm"
+const SPLIT_PANE_NAME: StringName = &"QuillSplitPane"
 const SPLIT_DISCARD_ACTION: StringName = &"discard"
 ## Theme items copied from the main editor so the pane looks the same.
 const SPLIT_COPIED_COLORS: PackedStringArray = [
@@ -490,4 +536,29 @@ const CARET_CURRENT_VERSION: int = 2
 const CARET_HOLD_FRAMES: int = 2
 const TRAIL_HEAD_DURATION_SCALE: float = 0.6
 const MIN_BLINK_INTERVAL: float = 0.05
+#endregion
+
+#region Sticky scroll and change markers
+const SCENE_USAGES_NAME: StringName = &"QuillSceneUsages"
+const SCENE_USAGES_MAX_HEIGHT: float = 130.0
+const SCENE_USAGES_LIMIT: int = 200
+const PEEK_POPUP_NAME: String = "QuillPeekPopup"
+const PEEK_SIZE: Vector2 = Vector2(640, 320)
+const RENAME_DIALOG_NAME: String = "QuillRenameDialog"
+const STICKY_NAME: StringName = &"QuillStickyScroll"
+const STICKY_MAX_LINES: int = 5
+## How far up to look for the enclosing blocks.
+const STICKY_SCAN_LIMIT: int = 3000
+const STICKY_NUMBER_PADDING: float = 6.0
+const STICKY_BORDER_ALPHA: float = 0.25
+const GIT_MARKERS_NAME: StringName = &"QuillGitMarkers"
+const GIT_DIFF_DELAY_SECONDS: float = 0.3
+const GIT_TIMEOUT_MS: int = 8000
+const GIT_BAR_WIDTH: float = 3.0
+const GIT_DELETED_WIDTH: float = 8.0
+const GIT_DELETED_HEIGHT: float = 4.0
+const GIT_HIT_WIDTH: float = 9.0
+const GIT_ADDED_COLOR: Color = Color(0.36, 0.8, 0.4)
+const GIT_CHANGED_COLOR: Color = Color(0.35, 0.6, 0.95)
+const GIT_DELETED_COLOR: Color = Color(0.93, 0.35, 0.35)
 #endregion

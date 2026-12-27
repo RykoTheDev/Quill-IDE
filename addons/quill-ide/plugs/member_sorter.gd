@@ -177,7 +177,8 @@ static func _keep_groups_with_exports(units: Array[Dictionary]) -> void:
 	# Export index -> the group lines it receives, kept in the order they appear in the script.
 	var moved: Dictionary = {}
 	for i: int in units.size():
-		if units[i][&"category"] != String(Constants.CATEGORY_PROPERTIES):
+		var category: String = units[i][&"category"]
+		if category == String(Constants.CATEGORY_EXPORTED):
 			continue
 		var groups: PackedStringArray = []
 		var rest: PackedStringArray = []
@@ -197,6 +198,9 @@ static func _keep_groups_with_exports(units: Array[Dictionary]) -> void:
 				target = j
 				break
 		if target == -1:
+			# Nothing left to label. A var stays among the exports, under its group.
+			if category != String(Constants.CATEGORY_PROPERTIES):
+				continue
 			units[i][&"category"] = String(Constants.CATEGORY_EXPORTED)
 			continue
 		units[i][&"lines"] = rest

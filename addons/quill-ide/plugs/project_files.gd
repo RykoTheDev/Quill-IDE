@@ -62,3 +62,16 @@ static func toast(message: String):
 		EditorInterface.call(&"get_editor_toaster").push_toast(message, Constants.TOAST_WARNING)
 	else:
 		push_warning(message)
+
+## Opens a scene and selects one of its nodes.
+static func open_scene_node(scene_path: String, node_path: String):
+	EditorInterface.open_scene_from_path(scene_path)
+	var root: Node = EditorInterface.get_edited_scene_root()
+	if not root:
+		return
+	EditorInterface.set_main_screen_editor(&"3D" if root is Node3D else &"2D")
+	var node: Node = root.get_node_or_null(NodePath(node_path))
+	if node:
+		var selection: EditorSelection = EditorInterface.get_selection()
+		selection.clear()
+		selection.add_node(node)
